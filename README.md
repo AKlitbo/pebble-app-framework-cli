@@ -19,7 +19,7 @@ Moving one family to a new framework leaves every other unit on the tag it alrea
 Each release on GitHub carries the built package. Install it with npm, in WSL and on Windows alike:
 
 ```sh
-npm i -g https://github.com/AKlitbo/pebble-app-framework-cli/releases/download/v2.2.0/pebble-app-framework-cli-2.2.0.tgz
+npm i -g https://github.com/AKlitbo/pebble-app-framework-cli/releases/download/v2.2.1/pebble-app-framework-cli-2.2.1.tgz
 ```
 
 `paf` needs Node 22.18 or later with the npm it ships with, and `git`. It has no runtime dependencies. The framework's tools need the Node range in its `engines.node`, which on framework 4 through 6 is 22.18 or later on Node 22, or 24.2 or later.
@@ -113,7 +113,7 @@ A unit generator's `script` is a `.ts` file, with its path from the unit.
 The sync action installs the `paf` from the tag the workflow loads it at, and runs `paf sync --locked` in a face repo's workflow:
 
 ```yaml
-- uses: AKlitbo/pebble-app-framework-cli/.github/actions/sync@v2.2.0
+- uses: AKlitbo/pebble-app-framework-cli/.github/actions/sync@v2.2.1
   with:
     face: my-face
 ```
