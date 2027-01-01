@@ -9,6 +9,7 @@ import { build, runScript, unitCheck } from './commands/run.ts';
 import { doctor, status } from './commands/info.ts';
 import { pin } from './commands/pin.ts';
 import { sync, use } from './commands/sync.ts';
+import { spec } from './commands/spec.ts';
 import { check, gen, style, tool } from './commands/tools.ts';
 import type { Context } from './shared/context.ts';
 import { cacheHome, findRepoRoot, frameworkRepo } from './shared/home.ts';
@@ -37,6 +38,7 @@ usage: paf <command> [args]
   run <unit|face> <script> [args]
                                run any npm script in a unit
   test | typecheck [unit]      run the unit's own test script, or tsc on its own tsconfigs, in every unit or one
+  spec [unit]                  build and run the unit's C host specs against its framework's Unity, in every unit or one
   lint [unit] [--fix]          lint a unit with what a listed plugin offers, or its own lint script, in every unit or one
   format [unit] [--check]      format a unit's files the same way, or with --check say which would change
   doctor                       check git, node, the pins, the unit layout, the SDK, and the workflows
@@ -64,6 +66,7 @@ const FLAGS: Record<string, string[]> = {
   pin: [],
   use: [],
   test: [],
+  spec: [],
   lint: ['--fix'],
   format: ['--check'],
   typecheck: [],
@@ -85,7 +88,7 @@ function refuseUnknownFlags(command: string, args: string[]): void {
 }
 
 /** The commands that take one unit, or none for every unit. */
-const ONE_UNIT = ['sync', 'check', 'test', 'typecheck', 'lint', 'format'];
+const ONE_UNIT = ['sync', 'check', 'test', 'spec', 'typecheck', 'lint', 'format'];
 
 /**
  * Stops on a second unit. Only the first name is read, so a command given two would run on one and
@@ -152,6 +155,8 @@ function main(argv: string[]): number {
     case 'test':
     case 'typecheck':
       return unitCheck(ctx, command, args[0]);
+    case 'spec':
+      return spec(ctx, args[0]);
     case 'doctor':
       return doctor(ctx);
     default:

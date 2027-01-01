@@ -2,6 +2,12 @@
 
 All notable changes to paf are recorded here, following [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Added
+
+- Added `paf spec [unit]`, which builds each of a unit's `*.spec.c` against the Unity and host stubs in `paf/tools/c-spec/` and runs it, and fails when any spec fails. A spec in a family's `core/c` runs once for each face. Add it to a face repo's CI in place of the unit's own spec Makefile. It needs a framework that ships `tools/c-spec`.
+
 ## [2.2.1] - 2026-12-26
 
 ### Changed
@@ -68,6 +74,7 @@ All notable changes to paf are recorded here, following [Keep a Changelog](https
 
 - Initial release of the Pebble App Framework CLI.
 
+[Unreleased]: https://github.com/AKlitbo/pebble-app-framework-cli/compare/v2.2.1...HEAD
 [2.2.1]: https://github.com/AKlitbo/pebble-app-framework-cli/compare/v2.2.0...v2.2.1
 [2.2.0]: https://github.com/AKlitbo/pebble-app-framework-cli/compare/v2.1.0...v2.2.0
 [2.1.0]: https://github.com/AKlitbo/pebble-app-framework-cli/compare/v2.0.0...v2.1.0

@@ -336,21 +336,25 @@ export function runScript(ctx: Context, target: string | undefined, script: stri
 }
 
 /**
- * The folders the typecheck walk never goes into, at any depth: the framework copy, the build sandboxes,
- * the installs, third-party files, and coverage reports. The framework's code-style plugin leaves the
- * same folders out of its lint and its format, so a stray folder never passes one command and fails
- * another.
+ * The folders the typecheck and spec walks never go into, at any depth: the framework copy, the build
+ * sandboxes, the installs, third-party files, and coverage reports. The framework's code-style plugin
+ * leaves the same folders out of its lint and its format, so a stray folder never passes one command and
+ * fails another.
  */
 const NOT_THE_UNITS = new Set([FRAMEWORK_DIR, 'targets', 'node_modules', 'vendor', 'coverage']);
 
 /**
- * Whether a folder is one the typecheck walk never goes into, which includes the swap folders beside paf/.
+ * Whether a folder is one the typecheck and spec walks never go into, which includes the swap folders
+ * beside paf/.
  *
  * A folder whose name starts with a dot is skipped too, since those hold an editor's or a tool's own
  * files, such as a second checkout of the repo under .claude/worktrees/, whose paf/ is not filled.
  * .github/ is the one that holds a repo's own files.
+ *
+ * @param name The folder's name.
+ * @return Whether a walk over the unit skips it.
  */
-function notTheUnits(name: string): boolean {
+export function notTheUnits(name: string): boolean {
   return NOT_THE_UNITS.has(name) || name.startsWith(`${FRAMEWORK_DIR}.paf-`) || (name.startsWith('.') && name !== '.github');
 }
 
