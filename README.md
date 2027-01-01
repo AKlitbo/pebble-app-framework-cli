@@ -9,7 +9,7 @@ Moving one unit to a new framework leaves every other unit on the tag it already
 Each release on GitHub carries the built package. Install it with npm (in both WSL and Windows if you use both):
 
 ```sh
-npm i -g https://github.com/AKlitbo/pebble-app-framework-cli/releases/download/v2.2.1/pebble-app-framework-cli-2.2.1.tgz
+npm i -g https://github.com/AKlitbo/pebble-app-framework-cli/releases/download/v3.0.0/pebble-app-framework-cli-3.0.0.tgz
 ```
 
 `paf` needs Node 22.18 or later and `git`, with no runtime dependencies. Which `paf` a unit needs depends on its framework and layout:
@@ -97,7 +97,7 @@ Wherever a command takes `[unit]`, a face name works too and picks the unit that
 The sync action installs the version of `paf` matching the action's tag and runs `paf sync --locked`:
 
 ```yaml
-- uses: AKlitbo/pebble-app-framework-cli/.github/actions/sync@v2.2.1
+- uses: AKlitbo/pebble-app-framework-cli/.github/actions/sync@v3.0.0
   with:
     face: my-face
 ```

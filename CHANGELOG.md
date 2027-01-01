@@ -4,10 +4,12 @@ All notable changes to paf are recorded here, following [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [3.0.0] - 2026-12-31
+
 ### Added
 
 - Added libs. A lib is a folder under `libs/` with a `paf.lib.json`, which takes the settings `paf.config.json` does plus `faces`, the folder of each face that builds on it, from the lib. The faces build on the lib's framework in its `paf/` and `targets/`, and each goes by its folder's name. A command given a face works on its lib, except `paf pin`, which stops and names the lib to pin, since the pin moves every face the lib lists. `paf status` lists each lib with its faces. A lib needs framework 9 or later.
-- Added `paf spec [unit]`, which builds each of a unit's `*.spec.c` against the Unity and host stubs in `paf/tools/c-spec/` and runs it, and fails when any spec fails. A spec in a lib's `src/c` runs once for each face that has a `src/c`, and every program lands in the lib's `targets/spec/` under the face's name. Add it to a face repo's CI in place of the unit's own spec Makefile. It needs a framework that ships `tools/c-spec`.
+- Added `paf spec [unit]`, which builds each of a unit's `*.spec.c` against the Unity and host stubs in `paf/tools/c-spec/` and runs it, and fails when any spec fails. A spec in a lib's `src/c` runs once for each face that has a `src/c`, and every program lands in the lib's `targets/spec/` under the face's name. Add it to a face repo's CI in place of the unit's own spec Makefile. It needs framework 9 or later, which ships `tools/c-spec`.
 
 ### Removed
 
@@ -79,7 +81,8 @@ All notable changes to paf are recorded here, following [Keep a Changelog](https
 
 - Initial release of the Pebble App Framework CLI.
 
-[Unreleased]: https://github.com/AKlitbo/pebble-app-framework-cli/compare/v2.2.1...HEAD
+[Unreleased]: https://github.com/AKlitbo/pebble-app-framework-cli/compare/v3.0.0...HEAD
+[3.0.0]: https://github.com/AKlitbo/pebble-app-framework-cli/compare/v2.2.1...v3.0.0
 [2.2.1]: https://github.com/AKlitbo/pebble-app-framework-cli/compare/v2.2.0...v2.2.1
 [2.2.0]: https://github.com/AKlitbo/pebble-app-framework-cli/compare/v2.1.0...v2.2.0
 [2.1.0]: https://github.com/AKlitbo/pebble-app-framework-cli/compare/v2.0.0...v2.1.0
