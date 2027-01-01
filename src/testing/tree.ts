@@ -108,3 +108,24 @@ export function currentUnit(name: string, tag = 'v4.1.0'): Record<string, string
     }),
   };
 }
+
+/**
+ * A lib under libs/ pinned to v9.0.0, current like currentUnit's, listing faces that sit under
+ * watchfaces/ with an appinfo each. A spec that needs another appinfo writes it after these.
+ *
+ * @param name The lib's folder under libs/.
+ * @param faces The faces' folders under watchfaces/, which name them.
+ * @param tag The tag it is pinned to and filled from.
+ * @return Its files and its faces' appinfos, for makeTree.
+ */
+export function currentLib(name: string, faces: string[], tag = 'v9.0.0'): Record<string, string> {
+  const files = Object.fromEntries(Object.entries(currentUnit(name, tag)).map(([file, text]) => [file.replace(/^watchfaces\//, 'libs/'), text]));
+
+  delete files[`libs/${name}/paf.config.json`];
+
+  return {
+    ...files,
+    [`libs/${name}/paf.lib.json`]: JSON.stringify({ framework: tag, commit: COMMIT, faces: faces.map((face) => `../../watchfaces/${face}`) }),
+    ...Object.fromEntries(faces.map((face) => [`watchfaces/${face}/pebble.appinfo.json`, JSON.stringify({ name: face })])),
+  };
+}

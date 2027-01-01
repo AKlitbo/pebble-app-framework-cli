@@ -104,6 +104,18 @@ describe('unitFramework', () => {
 
     expect(result.local).toBe(true);
   });
+
+  /** A lib is moved onto framework 9 by trying it against a local clone first, so the clone is never refused for the old pin. */
+  test('leaves a local lib on a pin before framework 9 alone', () => {
+    const root = makeTree({
+      'paf.lib.json': JSON.stringify({ framework: 'v8.0.0', commit: 'a'.repeat(40), faces: [] }),
+      'paf/.paf.json': JSON.stringify({ commit: 'a'.repeat(40), local: '/work/pebble-app-framework' }),
+    });
+
+    const result = unitFramework(root);
+
+    expect(result.local).toBe(true);
+  });
 });
 
 describe('fillFromTag', () => {

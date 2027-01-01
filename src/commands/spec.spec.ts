@@ -47,7 +47,7 @@ describe('findSpecs', () => {
         { spec: 'src/c/ops/plugin_ids.spec.c', sources: ['src/c/ops/plugin_ids.spec.c'], includes: ['src/c'], face: null, program: 'targets/spec/src/c/ops/plugin_ids.spec' },
       ],
       stray: [],
-      family: null,
+      lib: null,
     });
   });
 
@@ -62,42 +62,80 @@ describe('findSpecs', () => {
 
     const result = findSpecs(root);
 
-    expect(result).toEqual({ runs: [], stray: [], family: null });
+    expect(result).toEqual({ runs: [], stray: [], lib: null });
   });
 
   /**
-   * A core spec can read a header only a face has, such as its ring size, so it runs once for each face
-   * with that face's folder first. Every family spec also needs the link named for the family, or an
-   * include of `<family>/...` fails.
+   * A lib spec can read a header only a face has, such as its ring size, so it runs once for each face
+   * with that face's folder first. Every lib spec also needs the link named for the lib, or an include of
+   * `<lib>/...` fails. The faces sit outside the lib, so a program named by the spec's own path through
+   * ../.. would be written outside the lib's targets/spec, beside the face's sources.
    */
-  test("runs a family core spec once for each face, and a face's spec with its own folder", () => {
+  test("runs a lib spec once for each face, and a face's spec with its own folder, all inside targets/spec", () => {
     const root = makeTree({
-      'package.json': JSON.stringify({ framework: { family: 'mosaic' } }),
-      'core/c/engine/round_rows.spec.c': '',
-      'core/c/engine/round_rows.c': '',
-      'gridlock/pebble.appinfo.json': '{}',
-      'gridlock/src/c/main.c': '',
-      'gridlock/src/c/dial.spec.c': '',
-      'sidereel/pebble.appinfo.json': '{}',
-      'sidereel/src/c/main.c': '',
+      'libs/panel-kit/paf.lib.json': JSON.stringify({ faces: ['../../watchfaces/gridlock', '../../watchfaces/sidereel'] }),
+      'libs/panel-kit/src/c/engine/round_rows.spec.c': '',
+      'libs/panel-kit/src/c/engine/round_rows.c': '',
+      'watchfaces/gridlock/pebble.appinfo.json': '{}',
+      'watchfaces/gridlock/src/c/main.c': '',
+      'watchfaces/gridlock/src/c/dial.spec.c': '',
+      'watchfaces/sidereel/pebble.appinfo.json': '{}',
+      'watchfaces/sidereel/src/c/main.c': '',
     });
-    const core = ['core/c/engine/round_rows.spec.c', 'core/c/engine/round_rows.c'];
+    const shared = ['src/c/engine/round_rows.spec.c', 'src/c/engine/round_rows.c'];
 
-    const result = findSpecs(root);
+    const result = findSpecs(path.join(root, 'libs', 'panel-kit'));
 
     expect(result).toEqual({
       runs: [
-        { spec: 'core/c/engine/round_rows.spec.c', sources: core, includes: ['gridlock/src/c', 'core/c', 'targets/spec/.inc'], face: 'gridlock', program: 'targets/spec/gridlock/core/c/engine/round_rows.spec' },
-        { spec: 'core/c/engine/round_rows.spec.c', sources: core, includes: ['sidereel/src/c', 'core/c', 'targets/spec/.inc'], face: 'sidereel', program: 'targets/spec/sidereel/core/c/engine/round_rows.spec' },
-        { spec: 'gridlock/src/c/dial.spec.c', sources: ['gridlock/src/c/dial.spec.c'], includes: ['gridlock/src/c', 'core/c', 'targets/spec/.inc'], face: null, program: 'targets/spec/gridlock/src/c/dial.spec' },
+        { spec: '../../watchfaces/gridlock/src/c/dial.spec.c', sources: ['../../watchfaces/gridlock/src/c/dial.spec.c'], includes: ['../../watchfaces/gridlock/src/c', 'src/c', 'targets/spec/.inc'], face: null, program: 'targets/spec/gridlock/src/c/dial.spec' },
+        { spec: 'src/c/engine/round_rows.spec.c', sources: shared, includes: ['../../watchfaces/gridlock/src/c', 'src/c', 'targets/spec/.inc'], face: 'gridlock', program: 'targets/spec/gridlock/lib/src/c/engine/round_rows.spec' },
+        { spec: 'src/c/engine/round_rows.spec.c', sources: shared, includes: ['../../watchfaces/sidereel/src/c', 'src/c', 'targets/spec/.inc'], face: 'sidereel', program: 'targets/spec/sidereel/lib/src/c/engine/round_rows.spec' },
       ],
       stray: [],
-      family: 'mosaic',
+      lib: 'panel-kit',
     });
   });
 
+  /** A face's spec outside its src/c would never run, and pass by never running. */
+  test("names a spec in a lib's face that sits outside its src/c", () => {
+    const root = makeTree({
+      'libs/kit/paf.lib.json': JSON.stringify({ faces: ['../../watchfaces/gridlock'] }),
+      'watchfaces/gridlock/pebble.appinfo.json': '{}',
+      'watchfaces/gridlock/tools/mask.spec.c': '',
+    });
+
+    const result = findSpecs(path.join(root, 'libs', 'kit'));
+
+    expect(result.stray).toEqual(['../../watchfaces/gridlock/tools/mask.spec.c']);
+  });
+
+  /** A family's specs read as stray would tell the reader to move them, when the whole unit has to move to a lib. */
+  test('refuses a family left from paf 2 rather than calling its specs stray', () => {
+    const root = makeTree({
+      'core/c/engine/round_rows.spec.c': '',
+      'gridlock/pebble.appinfo.json': '{}',
+    });
+
+    const result = () => findSpecs(root);
+
+    expect(result).toThrow(/is a family, with gridlock beside its core\/, and paf 3\.0\.0 reads libs instead/);
+  });
+
+  /** The lib's name is the link the specs include its headers through, so a quote in it would make a link the framework's build refuses. */
+  test("refuses a lib whose folder name the framework's build cannot stage", () => {
+    const root = makeTree({
+      "libs/it's/paf.lib.json": JSON.stringify({ faces: [] }),
+      "libs/it's/src/c/a.spec.c": '',
+    });
+
+    const result = () => findSpecs(path.join(root, 'libs', "it's"));
+
+    expect(result).toThrow('the lib name "it\'s" cannot start with a dot or hold a quote, a slash, or a backslash. Rename the lib\'s folder');
+  });
+
   /** A spec outside the folders paf builds from would never run, and pass by never running. */
-  test('names a spec that sits outside src/c and core/c', () => {
+  test('names a spec in a face that sits outside its src/c', () => {
     const root = makeTree({
       'pebble.appinfo.json': APPINFO,
       'tools/masks/mask.spec.c': '',

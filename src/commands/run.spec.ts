@@ -9,7 +9,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
-import { COMMIT, currentUnit, fakeRunner, makeContext, makeTree } from '../testing/tree.ts';
+import { COMMIT, currentLib, currentUnit, fakeRunner, makeContext, makeTree } from '../testing/tree.ts';
 import { configureIdentity } from '../unit/framework.ts';
 import { SCRIPT_FLAGS } from '../unit/scripts.ts';
 import { build, cleanReason, ready, runScript, unitCheck, unitTsconfigs } from './run.ts';
@@ -169,10 +169,9 @@ describe('build', () => {
    */
   test('leaves no record behind a failed build, so the next one is clean', () => {
     const root = makeTree({
-      ...currentUnit('mosaic'),
-      'watchfaces/mosaic/core/.gitkeep': '',
-      'watchfaces/mosaic/gridlock/pebble.appinfo.json': '{ "name": "gridlock" }',
-      'watchfaces/mosaic/targets/.paf-build.json': JSON.stringify({ gridlock: { keys: 'k', lock: 'l', framework: COMMIT } }),
+      ...currentLib('mosaic', ['gridlock']),
+      'watchfaces/gridlock/pebble.appinfo.json': '{ "name": "gridlock" }',
+      'libs/mosaic/targets/.paf-build.json': JSON.stringify({ gridlock: { keys: 'k', lock: 'l', framework: COMMIT } }),
     });
     const { run } = fakeRunner((command, args) => {
       if (command === process.execPath) {
@@ -185,16 +184,15 @@ describe('build', () => {
 
     build(ctx, 'gridlock', []);
 
-    expect(JSON.parse(fs.readFileSync(path.join(root, 'watchfaces', 'mosaic', 'targets', '.paf-build.json'), 'utf8'))).toEqual({});
+    expect(JSON.parse(fs.readFileSync(path.join(root, 'libs', 'mosaic', 'targets', '.paf-build.json'), 'utf8'))).toEqual({});
   });
 
   /** A half-edited appinfo threw out of build all, and every face after it was left unbuilt. */
   test('builds the other faces when one appinfo cannot be read', () => {
     const root = makeTree({
-      ...currentUnit('mosaic'),
-      'watchfaces/mosaic/core/.gitkeep': '',
-      'watchfaces/mosaic/gridlock/pebble.appinfo.json': '{ "name": "gridlock" }',
-      'watchfaces/mosaic/sidereel/pebble.appinfo.json': '{ half edited',
+      ...currentLib('mosaic', ['gridlock', 'sidereel']),
+      'watchfaces/gridlock/pebble.appinfo.json': '{ "name": "gridlock" }',
+      'watchfaces/sidereel/pebble.appinfo.json': '{ half edited',
     });
     const { run, calls } = fakeRunner((command, args) => (args.includes('rev-parse') ? { stdout: `${COMMIT}\n` } : undefined));
     const { ctx } = makeContext(root, run);
@@ -208,11 +206,9 @@ describe('build', () => {
   /** The framework stops on a plugin app built with --dev, so build all --dev failed in any repo holding one beside its faces. */
   test('passes over a plugin app in build all --dev with a line', () => {
     const root = makeTree({
-      // a unit holding a plugin app has to be on framework 6 or later
-      ...currentUnit('mosaic', 'v6.0.0'),
-      'watchfaces/mosaic/core/.gitkeep': '',
-      'watchfaces/mosaic/gridlock/pebble.appinfo.json': '{ "name": "gridlock" }',
-      'watchfaces/mosaic/calendar-ical/pebble.appinfo.json': '{ "name": "calendar-ical", "projectType": "plugin" }',
+      ...currentLib('mosaic', ['gridlock', 'calendar-ical']),
+      'watchfaces/gridlock/pebble.appinfo.json': '{ "name": "gridlock" }',
+      'watchfaces/calendar-ical/pebble.appinfo.json': '{ "name": "calendar-ical", "projectType": "plugin" }',
     });
     const { run, calls } = fakeRunner((command, args) => (args.includes('rev-parse') ? { stdout: `${COMMIT}\n` } : undefined));
     const { ctx, printed } = makeContext(root, run);
@@ -243,11 +239,9 @@ describe('build', () => {
   /** Without --dev a plugin app builds like any face, so build all has to leave it in. */
   test('builds a plugin app in build all without --dev', () => {
     const root = makeTree({
-      // a unit holding a plugin app has to be on framework 6 or later
-      ...currentUnit('mosaic', 'v6.0.0'),
-      'watchfaces/mosaic/core/.gitkeep': '',
-      'watchfaces/mosaic/gridlock/pebble.appinfo.json': '{ "name": "gridlock" }',
-      'watchfaces/mosaic/calendar-ical/pebble.appinfo.json': '{ "name": "calendar-ical", "projectType": "plugin" }',
+      ...currentLib('mosaic', ['gridlock', 'calendar-ical']),
+      'watchfaces/gridlock/pebble.appinfo.json': '{ "name": "gridlock" }',
+      'watchfaces/calendar-ical/pebble.appinfo.json': '{ "name": "calendar-ical", "projectType": "plugin" }',
     });
     const { run, calls } = fakeRunner((command, args) => (args.includes('rev-parse') ? { stdout: `${COMMIT}\n` } : undefined));
     const { ctx } = makeContext(root, run);
@@ -260,9 +254,8 @@ describe('build', () => {
   /** The build script refuses anything but a face first, so a --clean put ahead of it failed every build that had to start clean. */
   test('runs the core build script with the face first and --clean after it', () => {
     const root = makeTree({
-      ...currentUnit('mosaic'),
-      'watchfaces/mosaic/core/.gitkeep': '',
-      'watchfaces/mosaic/gridlock/pebble.appinfo.json': '{ "name": "gridlock" }',
+      ...currentLib('mosaic', ['gridlock']),
+      'watchfaces/gridlock/pebble.appinfo.json': '{ "name": "gridlock" }',
     });
     const { run, calls } = fakeRunner((command, args) => (args.includes('rev-parse') ? { stdout: `${COMMIT}\n` } : undefined));
     const { ctx } = makeContext(root, run);
@@ -271,16 +264,15 @@ describe('build', () => {
 
     const [call] = calls.filter((each) => each.command === process.execPath);
 
-    expect(call.args).toEqual([...SCRIPT_FLAGS, path.join(root, 'watchfaces', 'mosaic', 'paf', 'tools', 'build.ts'), 'gridlock', '--debug', '--clean']);
+    expect(call.args).toEqual([...SCRIPT_FLAGS, path.join(root, 'libs', 'mosaic', 'paf', 'tools', 'build.ts'), 'gridlock', '--debug', '--clean']);
   });
 
   /** A -- typed out of habit went on to pebble build, which read the flag after it as something else. */
   test('drops a typed -- before the build arguments', () => {
     const root = makeTree({
-      ...currentUnit('mosaic'),
-      'watchfaces/mosaic/core/.gitkeep': '',
-      'watchfaces/mosaic/gridlock/pebble.appinfo.json': '{ "name": "gridlock" }',
-      'watchfaces/mosaic/targets/.paf-build.json': '{}',
+      ...currentLib('mosaic', ['gridlock']),
+      'watchfaces/gridlock/pebble.appinfo.json': '{ "name": "gridlock" }',
+      'libs/mosaic/targets/.paf-build.json': '{}',
     });
     const { run, calls } = fakeRunner((command, args) => (args.includes('rev-parse') ? { stdout: `${COMMIT}\n` } : undefined));
     const { ctx } = makeContext(root, run);
@@ -298,11 +290,10 @@ describe('build', () => {
   test("refuses a Node outside the framework's range before touching the build record", () => {
     const record = JSON.stringify({ gridlock: { keys: 'k', lock: 'l', framework: COMMIT } });
     const root = makeTree({
-      ...currentUnit('mosaic'),
-      'watchfaces/mosaic/paf/package.json': JSON.stringify({ engines: { node: '^22.18.0 || >=24.2.0' }, paf: { build: { script: 'tools/build.ts' } } }),
-      'watchfaces/mosaic/core/.gitkeep': '',
-      'watchfaces/mosaic/gridlock/pebble.appinfo.json': '{ "name": "gridlock" }',
-      'watchfaces/mosaic/targets/.paf-build.json': record,
+      ...currentLib('mosaic', ['gridlock']),
+      'libs/mosaic/paf/package.json': JSON.stringify({ engines: { node: '^22.18.0 || >=24.2.0' }, paf: { build: { script: 'tools/build.ts' } } }),
+      'watchfaces/gridlock/pebble.appinfo.json': '{ "name": "gridlock" }',
+      'libs/mosaic/targets/.paf-build.json': record,
     });
     const { run, calls } = fakeRunner((command, args) => (args.includes('rev-parse') ? { stdout: `${COMMIT}\n` } : undefined));
     const { ctx, printed } = makeContext(root, run);
@@ -313,16 +304,15 @@ describe('build', () => {
 
     expect(result).toBe(1);
     expect(calls.filter((call) => call.command === process.execPath)).toEqual([]);
-    expect(printed).toContainEqual(expect.stringMatching(/^watchfaces\/mosaic: paf\/package\.json asks for Node \^22\.18\.0 \|\| >=24\.2\.0, and this is 23\.11\.0\./));
-    expect(fs.readFileSync(path.join(root, 'watchfaces', 'mosaic', 'targets', '.paf-build.json'), 'utf8')).toBe(record);
+    expect(printed).toContainEqual(expect.stringMatching(/^libs\/mosaic: paf\/package\.json asks for Node \^22\.18\.0 \|\| >=24\.2\.0, and this is 23\.11\.0\./));
+    expect(fs.readFileSync(path.join(root, 'libs', 'mosaic', 'targets', '.paf-build.json'), 'utf8')).toBe(record);
   });
 
   /** A captured build leaves the memory report out of the CI log, and the report posts a blank one. */
   test('runs the build uncaptured', () => {
     const root = makeTree({
-      ...currentUnit('mosaic'),
-      'watchfaces/mosaic/core/.gitkeep': '',
-      'watchfaces/mosaic/gridlock/pebble.appinfo.json': '{ "name": "gridlock" }',
+      ...currentLib('mosaic', ['gridlock']),
+      'watchfaces/gridlock/pebble.appinfo.json': '{ "name": "gridlock" }',
     });
     const { run, calls } = fakeRunner((command, args) => (args.includes('rev-parse') ? { stdout: `${COMMIT}\n` } : undefined));
     const { ctx } = makeContext(root, run);
@@ -335,12 +325,11 @@ describe('build', () => {
   /** A plugin's broken key stopped every build in the unit, though a build never runs anything a plugin offers. */
   test('builds when a listed plugin has a broken key', () => {
     const root = makeTree({
-      ...currentUnit('mosaic'),
-      'watchfaces/mosaic/paf.config.json': JSON.stringify({ framework: 'v4.1.0', commit: COMMIT, plugins: { dev: {} } }),
-      'watchfaces/mosaic/paf/.paf.json': JSON.stringify({ commit: COMMIT, tag: 'v4.1.0', plugins: ['dev'] }),
-      'watchfaces/mosaic/paf/plugins/dev/package.json': '{ "paf": { "tools": { "shots": {} } } }',
-      'watchfaces/mosaic/core/.gitkeep': '',
-      'watchfaces/mosaic/gridlock/pebble.appinfo.json': '{ "name": "gridlock" }',
+      ...currentLib('mosaic', ['gridlock']),
+      'libs/mosaic/paf.lib.json': JSON.stringify({ framework: 'v9.0.0', commit: COMMIT, faces: ['../../watchfaces/gridlock'], plugins: { dev: {} } }),
+      'libs/mosaic/paf/.paf.json': JSON.stringify({ commit: COMMIT, tag: 'v9.0.0', plugins: ['dev'] }),
+      'libs/mosaic/paf/plugins/dev/package.json': '{ "paf": { "tools": { "shots": {} } } }',
+      'watchfaces/gridlock/pebble.appinfo.json': '{ "name": "gridlock" }',
     });
     const { run } = fakeRunner((command, args) => (args.includes('rev-parse') ? { stdout: `${COMMIT}\n` } : undefined));
     const { ctx } = makeContext(root, run);
@@ -353,10 +342,9 @@ describe('build', () => {
   /** A framework whose core names no build would otherwise run node on nothing and fail with a message about a missing file. */
   test('says so when the core names no build script', () => {
     const root = makeTree({
-      ...currentUnit('mosaic'),
-      'watchfaces/mosaic/paf/package.json': '{ "paf": {} }',
-      'watchfaces/mosaic/core/.gitkeep': '',
-      'watchfaces/mosaic/gridlock/pebble.appinfo.json': '{ "name": "gridlock" }',
+      ...currentLib('mosaic', ['gridlock']),
+      'libs/mosaic/paf/package.json': '{ "paf": {} }',
+      'watchfaces/gridlock/pebble.appinfo.json': '{ "name": "gridlock" }',
     });
     const { run } = fakeRunner((command, args) => (args.includes('rev-parse') ? { stdout: `${COMMIT}\n` } : undefined));
     const { ctx, printed } = makeContext(root, run);
@@ -364,7 +352,7 @@ describe('build', () => {
     const result = build(ctx, 'gridlock', []);
 
     expect(result).toBe(1);
-    expect(printed).toContain('watchfaces/mosaic: paf/package.json names no build script under its paf key');
+    expect(printed).toContain('libs/mosaic: paf/package.json names no build script under its paf key');
   });
 });
 

@@ -7,7 +7,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import type { UnitGen } from '../unit/config.ts';
+import { CONFIG_FILE, configFileIn, type UnitGen } from '../unit/config.ts';
 import { FRAMEWORK_DIR, PLUGINS_FOLDER } from '../unit/framework.ts';
 import { messageOf } from '../shared/errors.ts';
 import { isObject } from '../shared/json.ts';
@@ -157,13 +157,14 @@ export function readKeys(unitDir: string, plugins: string[]): Keyed[] {
  * @param name The name both offer.
  * @param first The owner read first, the core before any plugin and any plugin before the unit.
  * @param second The other owner.
+ * @param file The unit's settings file, paf.config.json or a lib's paf.lib.json.
  * @return The message.
  */
-export function clashMessage(noun: string, name: string, first: string, second: string): string {
+export function clashMessage(noun: string, name: string, first: string, second: string, file: string = CONFIG_FILE): string {
   let advice = 'List only one of the two plugins';
 
   if (second === 'the unit') {
-    advice = `Rename the unit's ${name} ${noun} in paf.config.json`;
+    advice = `Rename the unit's ${name} ${noun} in ${file}`;
   } else if (first === 'the core') {
     advice = `The framework offers both, so leave the ${second.replace(/^the /, '')} out until it is fixed`;
   }
@@ -197,7 +198,7 @@ function ringOf(unplaced: (GenStep & { after?: string })[]): string[] {
  * offered twice is refused with both owners named, so paf gen <face> <kind> never quietly picks one.
  *
  * @param keys The keys readKeys gave.
- * @param unitGen The unit's own generators from paf.config.json.
+ * @param unitGen The unit's own generators from its settings file.
  * @param unitDir The unit's folder, which a unit generator's script is relative to.
  * @return The generators, in order.
  */
@@ -210,7 +211,7 @@ export function genPlan(keys: Keyed[], unitGen: Record<string, UnitGen>, unitDir
     const other = owners.get(step.name);
 
     if (other) {
-      throw new Error(clashMessage('generator', step.name, other, step.owner));
+      throw new Error(clashMessage('generator', step.name, other, step.owner, configFileIn(unitDir)));
     }
 
     owners.set(step.name, step.owner);
@@ -258,7 +259,8 @@ export function genPlan(keys: Keyed[], unitGen: Record<string, UnitGen>, unitDir
 
 /**
  * Whether a face holds what a generator needs: the path under the face, or for a src/pkjs/ path, under
- * the family core's pkjs/ too, since a family keeps its shared Clay builder there.
+ * the unit too, since a lib keeps its shared Clay builder in its own src/pkjs/. For a unit that is the
+ * face both are the same folder.
  *
  * @param when The path the generator's when names, relative to a face, or undefined for every face.
  * @param faceDir The face's folder.
@@ -270,7 +272,7 @@ export function applies(when: string | undefined, faceDir: string, unitDir: stri
     return true;
   }
 
-  return fs.existsSync(path.join(faceDir, when)) || (when.startsWith('src/pkjs/') && fs.existsSync(path.join(unitDir, 'core', when.slice('src/'.length))));
+  return fs.existsSync(path.join(faceDir, when)) || (when.startsWith('src/pkjs/') && fs.existsSync(path.join(unitDir, when)));
 }
 
 /**
@@ -282,19 +284,20 @@ export function applies(when: string | undefined, faceDir: string, unitDir: stri
  * @param offered What the unit's keys do offer.
  * @param unlisted The keys of the plugins the framework has and the unit does not list, or null when
  * they could not be read.
+ * @param file The unit's settings file, paf.config.json or a lib's paf.lib.json.
  * @return The message.
  */
-export function notOffered(what: 'gen' | 'tools', name: string, offered: string[], unlisted: Keyed[] | null): string {
+export function notOffered(what: 'gen' | 'tools', name: string, offered: string[], unlisted: Keyed[] | null, file: string = CONFIG_FILE): string {
   const noun = what === 'gen' ? 'generator' : 'tool';
   const owner = unlisted?.find(({ key }) => Object.hasOwn(key[what] ?? {}, name));
 
   if (owner?.plugin) {
-    return `no ${noun} called ${name}. The ${owner.plugin} plugin offers it, so list it under plugins in paf.config.json and run paf sync`;
+    return `no ${noun} called ${name}. The ${owner.plugin} plugin offers it, so list it under plugins in ${file} and run paf sync`;
   }
 
   const those = offered.length ? `What the unit lists offers ${inSentence(offered)}` : `Nothing the unit lists offers a ${noun}`;
 
-  const rest = unlisted ? 'and no plugin the unit leaves out offers it either' : 'and a plugin offers nothing until it is listed under plugins in paf.config.json';
+  const rest = unlisted ? 'and no plugin the unit leaves out offers it either' : `and a plugin offers nothing until it is listed under plugins in ${file}`;
 
   return `no ${noun} called ${name}. ${those}, ${rest}`;
 }

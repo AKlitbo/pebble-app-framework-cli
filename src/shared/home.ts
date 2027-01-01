@@ -49,7 +49,7 @@ export function frameworkRepo(env: NodeJS.ProcessEnv = process.env, cwd: string 
 
 /**
  * The repo a command run from `start` works on: the nearest folder above it that git calls the top of a
- * repo. Units sit inside it, so running paf from inside a family still sees every unit.
+ * repo. Units sit inside it, so running paf from inside a unit or a lib's face still sees every unit.
  *
  * @param start Where the command was run from.
  * @return The repo root, or null when `start` is in no git repo.

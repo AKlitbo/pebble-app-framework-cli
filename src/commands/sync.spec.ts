@@ -707,22 +707,21 @@ describe('checkUnit', () => {
     expect(calls.filter((call) => call.command === 'npm' || call.args.includes('restore'))).toEqual([]);
   });
 
-  /** A family face left with its appinfo in config/ was skipped by sync, check, and test, which then passed without it. */
-  test('stops on a unit with a face whose appinfo is still in config/', () => {
+  /** A lib's face left with its appinfo in config/ was skipped by sync, check, and test, which then passed without it. */
+  test('stops on a lib with a face whose appinfo is still in config/', () => {
     const root = makeTree({
-      'watchfaces/mosaic/paf.config.json': JSON.stringify({ framework: 'v4.1.0', commit: COMMIT }),
-      'watchfaces/mosaic/package.json': '{ "workspaces": ["paf", "paf/plugins/*"] }',
-      'watchfaces/mosaic/core/.gitkeep': '',
-      'watchfaces/mosaic/gridlock/pebble.appinfo.json': '{ "name": "gridlock" }',
-      'watchfaces/mosaic/sidereel/config/pebble.appinfo.json': '{ "name": "sidereel" }',
+      'libs/mosaic/paf.lib.json': JSON.stringify({ framework: 'v9.0.0', commit: COMMIT, faces: ['../../watchfaces/gridlock', '../../watchfaces/sidereel'] }),
+      'libs/mosaic/package.json': '{ "workspaces": ["paf", "paf/plugins/*"] }',
+      'watchfaces/gridlock/pebble.appinfo.json': '{ "name": "gridlock" }',
+      'watchfaces/sidereel/config/pebble.appinfo.json': '{ "name": "sidereel" }',
     });
-    const unit = { dir: path.join(root, 'watchfaces', 'mosaic'), rel: 'watchfaces/mosaic', name: 'mosaic', where: 'watchfaces/mosaic' };
+    const unit = { dir: path.join(root, 'libs', 'mosaic'), rel: 'libs/mosaic', name: 'mosaic', where: 'libs/mosaic' };
     const { run, calls } = mirrorAt(COMMIT);
     const { ctx } = makeContext(root, run);
 
     const result = () => syncUnit(ctx, unit, { locked: false, force: false });
 
-    expect(result).toThrow(/^watchfaces\/mosaic\/sidereel\/config\/pebble\.appinfo\.json is where framework 3 keeps an appinfo/);
+    expect(result).toThrow(/^watchfaces\/sidereel\/config\/pebble\.appinfo\.json is where framework 3 keeps an appinfo/);
     expect(calls.filter((call) => call.command === 'npm' || call.args.includes('restore'))).toEqual([]);
   });
 });

@@ -13,6 +13,7 @@ import { messageOf } from '../shared/errors.ts';
 import { isObject } from '../shared/json.ts';
 import { readStamp, type UnitFramework } from '../unit/framework.ts';
 import { runFrameworkScript } from '../unit/scripts.ts';
+import { configFileIn } from '../unit/config.ts';
 import { readyForScripts, scriptArgs, tryReady } from './run.ts';
 import { unitsOf } from './sync.ts';
 
@@ -94,7 +95,7 @@ export function gen(ctx: Context, face: string | undefined, kind: string | undef
     const step = plan.find((each) => each.name === kind);
 
     if (!step) {
-      throw new Error(notOffered('gen', kind, plan.map((each) => each.name), unlistedKeys(ctx, unit.dir, read)));
+      throw new Error(notOffered('gen', kind, plan.map((each) => each.name), unlistedKeys(ctx, unit.dir, read), configFileIn(unit.dir)));
     }
 
     return runFrameworkScript(ctx, unit, step.dir, step.script, [found.name, ...rest]);
@@ -194,11 +195,11 @@ export function tool(ctx: Context, face: string | undefined, name: string | unde
   const matches = offered.filter((each) => each.name === name);
 
   if (matches.length === 0) {
-    throw new Error(notOffered('tools', name, offered.map((each) => each.name), unlistedKeys(ctx, unit.dir, read)));
+    throw new Error(notOffered('tools', name, offered.map((each) => each.name), unlistedKeys(ctx, unit.dir, read), configFileIn(unit.dir)));
   }
 
   if (matches.length > 1) {
-    throw new Error(clashMessage('tool', name, matches[0].owner, matches[1].owner));
+    throw new Error(clashMessage('tool', name, matches[0].owner, matches[1].owner, configFileIn(unit.dir)));
   }
 
   const [match] = matches;
@@ -232,7 +233,7 @@ function styleUnit(ctx: Context, unit: Unit, read: UnitFramework, what: 'lint' |
   });
 
   if (offers.length > 1) {
-    throw new Error(clashMessage('command', what, offers[0].owner, offers[1].owner));
+    throw new Error(clashMessage('command', what, offers[0].owner, offers[1].owner, configFileIn(unit.dir)));
   }
 
   if (offers.length === 1) {
@@ -246,7 +247,7 @@ function styleUnit(ctx: Context, unit: Unit, read: UnitFramework, what: 'lint' |
   const owner = unlistedKeys(ctx, unit.dir, read)?.find(({ key }) => key[what] !== undefined);
 
   throw new Error(owner?.plugin
-    ? `nothing here runs paf ${what}. The ${owner.plugin} plugin offers it, so list it under plugins in paf.config.json and run paf sync`
+    ? `nothing here runs paf ${what}. The ${owner.plugin} plugin offers it, so list it under plugins in ${configFileIn(unit.dir)} and run paf sync`
     : `nothing here runs paf ${what}. No plugin the unit lists offers it, and its package.json has no ${what} script`);
 }
 

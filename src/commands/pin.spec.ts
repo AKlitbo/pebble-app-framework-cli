@@ -428,3 +428,66 @@ describe('pin', () => {
     expect(JSON.parse(fs.readFileSync(path.join(root, 'watchfaces', 'mosaic', 'paf.config.json'), 'utf8'))).toEqual({ $schema: 'paf.schema.json', framework: 'v4.2.0', commit: COMMIT, note: 'held for the rc' });
   });
 });
+
+describe('pin a lib', () => {
+  /** The lib's settings file, listing two faces under watchfaces/. */
+  const LIB_PIN = { framework: 'v9.0.0', commit: COMMIT, faces: ['../../watchfaces/gridlock', '../../watchfaces/sidereel'], plugins: { icons: {} } };
+
+  /** A repo with a lib pinned to v9.0.0 and its two faces. */
+  function libRepo(): string {
+    return makeTree({
+      'libs/panel-kit/paf.lib.json': JSON.stringify(LIB_PIN),
+      'libs/panel-kit/package.json': '{ "workspaces": ["paf", "paf/plugins/*"] }',
+      'watchfaces/gridlock/pebble.appinfo.json': '{ "name": "gridlock" }',
+      'watchfaces/sidereel/pebble.appinfo.json': '{ "name": "sidereel" }',
+    });
+  }
+
+  /** A runner whose sync after a pin completes in the lib. */
+  function libRun(root: string) {
+    return fakeRunner((command, args) => {
+      if (command === 'npm') {
+        fs.mkdirSync(path.join(root, 'libs', 'panel-kit', 'node_modules'), { recursive: true });
+      }
+
+      if (args.includes('ls-tree')) {
+        return { stdout: 'src/plugins/icons\0' };
+      }
+
+      return args.includes('rev-parse') ? { stdout: `${COMMIT}\n` } : undefined;
+    }).run;
+  }
+
+  /** A pin naming one face of a lib would move every face the lib lists, which nobody asking for one face expects. */
+  test('stops on a face in a lib and names the lib to pin', () => {
+    const root = libRepo();
+    const { ctx } = makeContext(root, libRun(root));
+
+    const result = () => pin(ctx, 'gridlock', 'v9.1.0');
+
+    expect(result).toThrow("gridlock builds on the panel-kit lib's pin, along with sidereel. Pin the lib with paf pin panel-kit v9.1.0, which moves every face it lists");
+    expect(JSON.parse(fs.readFileSync(path.join(root, 'libs', 'panel-kit', 'paf.lib.json'), 'utf8'))).toEqual(LIB_PIN);
+  });
+
+  /** A lib moved back onto framework 8 would sync a framework that cannot find its faces, which sit outside it. */
+  test('refuses a tag before framework 9 for a lib before writing anything', () => {
+    const root = libRepo();
+    const { ctx } = makeContext(root, libRun(root));
+
+    const result = () => pin(ctx, 'panel-kit', 'v8.0.0');
+
+    expect(result).toThrow(/^cannot pin v8\.0\.0, since panel-kit\/paf\.lib\.json makes panel-kit a lib, and a lib needs framework 9 or later/);
+    expect(JSON.parse(fs.readFileSync(path.join(root, 'libs', 'panel-kit', 'paf.lib.json'), 'utf8'))).toEqual(LIB_PIN);
+  });
+
+  /** A pin written to a paf.config.json beside the lib's file, or without the faces list, would leave the lib's faces unbuilt. */
+  test("writes the lib's pin into paf.lib.json, keeping its faces and settings", () => {
+    const root = libRepo();
+    const { ctx } = makeContext(root, libRun(root));
+
+    pin(ctx, 'panel-kit', 'v9.1.0');
+
+    expect(JSON.parse(fs.readFileSync(path.join(root, 'libs', 'panel-kit', 'paf.lib.json'), 'utf8'))).toEqual({ ...LIB_PIN, framework: 'v9.1.0' });
+    expect(fs.existsSync(path.join(root, 'libs', 'panel-kit', 'paf.config.json'))).toBe(false);
+  });
+});

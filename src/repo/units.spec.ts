@@ -3,7 +3,9 @@
  *
  * Every command starts here. A unit the lookup misses is never synced or built, and a face given to
  * the wrong unit builds against the wrong framework. The shapes worth pinning are the ones the repos
- * really have: a family, a face of its own, and a repo that is one face at its root. A plugin app is
+ * really have: a lib with its faces outside it, a face of its own, and a repo that is one face at its
+ * root. Each refusal of a lib's list is pinned, since a face listed wrongly builds against the wrong
+ * framework or not at all. A family left from paf 2 is refused for its own unit only. A plugin app is
  * pinned too, since a unit holding one that the lookup misses takes a framework too old to build it.
  */
 import path from 'node:path';
@@ -13,13 +15,18 @@ import { allFaces, findUnit, findUnits, pluginApps, unitFaces } from './units.ts
 
 const PIN = '{ "framework": "v4.1.0" }';
 
-/** A repo with a family and a face of its own, each a unit. */
+/** A lib's settings file listing faces under watchfaces/ by their folders. */
+function libPin(...faces: string[]): string {
+  return JSON.stringify({ framework: 'v9.0.0', faces: faces.map((face) => `../../watchfaces/${face}`) });
+}
+
+/** A repo with a lib and a face of its own, each a unit. */
 function repo(): string {
   return makeTree({
-    'watchfaces/mosaic/paf.config.json': PIN,
-    'watchfaces/mosaic/core/.gitkeep': '',
-    'watchfaces/mosaic/gridlock/pebble.appinfo.json': '{ "name": "gridlock" }',
-    'watchfaces/mosaic/sidereel/pebble.appinfo.json': '{ "name": "sidereel" }',
+    'libs/panel-kit/paf.lib.json': libPin('gridlock', 'sidereel'),
+    'libs/panel-kit/src/c/.gitkeep': '',
+    'watchfaces/gridlock/pebble.appinfo.json': '{ "name": "gridlock-appinfo" }',
+    'watchfaces/sidereel/pebble.appinfo.json': '{ "name": "sidereel" }',
     'watchfaces/ide-vscode/paf.config.json': PIN,
     'watchfaces/ide-vscode/pebble.appinfo.json': '{ "name": "ide-vscode" }',
     'watchfaces/notes/readme.md': 'not a unit',
@@ -27,11 +34,55 @@ function repo(): string {
 }
 
 describe('findUnits', () => {
-  /** Only a folder with a paf.config.json is a unit, so a stray folder under watchfaces/ is not synced as one. */
-  test('finds each folder under watchfaces/ that holds a paf.config.json', () => {
+  /** Only a folder with a paf.config.json, or a lib's paf.lib.json, is a unit, so a stray folder under watchfaces/ is not synced as one. */
+  test('finds each lib under libs/ and each folder under watchfaces/ that holds a paf.config.json', () => {
     const result = findUnits(repo()).map((unit) => unit.rel);
 
-    expect(result).toEqual(['watchfaces/ide-vscode', 'watchfaces/mosaic']);
+    expect(result).toEqual(['libs/panel-kit', 'watchfaces/ide-vscode']);
+  });
+
+  /** A face a lib lists builds on the lib's framework, so taking its folder as a unit as well would sync it a second framework. */
+  test("leaves a lib's face out of the units even when it keeps a paf.config.json", () => {
+    const root = makeTree({
+      'libs/kit/paf.lib.json': libPin('gridlock'),
+      'watchfaces/gridlock/pebble.appinfo.json': '{}',
+      'watchfaces/gridlock/paf.config.json': '{ "plugins": {} }',
+    });
+
+    const result = findUnits(root).map((unit) => unit.rel);
+
+    expect(result).toEqual(['libs/kit']);
+  });
+
+  /** A face listed by two libs would build against whichever was found first, and its other lib's specs would run on it too. */
+  test('refuses two libs listing the same face', () => {
+    const root = makeTree({
+      'libs/one/paf.lib.json': libPin('gridlock'),
+      'libs/two/paf.lib.json': libPin('gridlock'),
+      'watchfaces/gridlock/pebble.appinfo.json': '{}',
+    });
+
+    const result = () => findUnits(root);
+
+    expect(result).toThrow('libs/one and libs/two both list watchfaces/gridlock in their paf.lib.json. A face builds against one lib, so take it off the other\'s list');
+  });
+
+  /** A paf.lib.json under watchfaces/ would be read as no unit at all, so the lib and its faces would never build. */
+  test('refuses a paf.lib.json outside libs/', () => {
+    const root = makeTree({ 'watchfaces/kit/paf.lib.json': libPin('gridlock') });
+
+    const result = () => findUnits(root);
+
+    expect(result).toThrow('watchfaces/kit/paf.lib.json sits outside libs/. Move the folder to libs/kit');
+  });
+
+  /** A paf.config.json under libs/ would make a unit with no faces list, so its faces would never build. */
+  test('refuses a paf.config.json in a folder under libs/', () => {
+    const root = makeTree({ 'libs/kit/paf.config.json': PIN });
+
+    const result = () => findUnits(root);
+
+    expect(result).toThrow(/^libs\/kit holds a paf\.config\.json, and a folder under libs\/ is a lib, which keeps its settings and its faces in paf\.lib\.json/);
   });
 
   /** A repo keeps its apps under watchapps/, and a unit there was never synced or pinned. */
@@ -110,11 +161,103 @@ describe('findUnits', () => {
 });
 
 describe('unitFaces', () => {
-  /** A family's faces sit beside its core, and the core carries no appinfo, so it is never taken for a face. */
-  test('finds the faces beside a family core', () => {
-    const result = unitFaces(path.join(repo(), 'watchfaces', 'mosaic')).map((face) => face.name);
+  /** A lib's faces sit outside it, and each is named by its folder, so its appinfo's name plays no part. */
+  test('names the faces a lib lists by their folders, with their paths from the lib', () => {
+    const result = unitFaces(path.join(repo(), 'libs', 'panel-kit'));
 
-    expect(result).toEqual(['gridlock', 'sidereel']);
+    expect(result).toEqual([{ name: 'gridlock', rel: '../../watchfaces/gridlock' }, { name: 'sidereel', rel: '../../watchfaces/sidereel' }]);
+  });
+
+  /** A face list that is not a list of folders would read as a lib with no faces, which builds nothing and passes. */
+  test('refuses a faces list that is not a list of folders', () => {
+    const root = makeTree({ 'paf.lib.json': '{ "faces": "../../watchfaces/gridlock" }' });
+
+    const result = () => unitFaces(root);
+
+    expect(result).toThrow(/paf\.lib\.json needs a faces list of the folders its faces sit in/);
+  });
+
+  /** A face moved or renamed without its lib's list would drop out of every build without a word. */
+  test('refuses a listed folder that is not there, naming it', () => {
+    const root = makeTree({ 'libs/kit/paf.lib.json': libPin('gridlock') });
+
+    const result = () => unitFaces(path.join(root, 'libs', 'kit'));
+
+    expect(result).toThrow('kit/paf.lib.json lists ../../watchfaces/gridlock, which is not there. Fix the path, or take it off the list');
+  });
+
+  /** A lib that is also a face would read as the listed faces here and as that one face in the framework's build. */
+  test('refuses a lib that holds an appinfo of its own', () => {
+    const root = makeTree({ 'libs/kit/paf.lib.json': libPin('gridlock'), 'libs/kit/pebble.appinfo.json': '{ "name": "kit" }', 'watchfaces/gridlock/pebble.appinfo.json': '{ "name": "gridlock" }' });
+
+    const result = () => unitFaces(path.join(root, 'libs', 'kit'));
+
+    expect(result).toThrow('kit holds both a paf.lib.json and a pebble.appinfo.json');
+  });
+
+  /** An entry reaching the lib or the repo root would name a face .. or the clone's folder, and its spec programs would land outside targets/spec. */
+  test.each(['.', '../..'])('refuses a listed folder %s that holds the lib', (entry) => {
+    const root = makeTree({ 'libs/kit/paf.lib.json': JSON.stringify({ framework: 'v9.0.0', faces: [entry] }), 'pebble.appinfo.json': '{ "name": "top" }' });
+
+    const result = () => unitFaces(path.join(root, 'libs', 'kit'));
+
+    expect(result).toThrow(`kit/paf.lib.json lists ${entry}, which holds the lib itself`);
+  });
+
+  /** A backslash separates folders only on Windows, so the list would pass paf there and stop the framework's build in WSL and CI. */
+  test('refuses a listed folder written with backslashes', () => {
+    const root = makeTree({ 'libs/kit/paf.lib.json': JSON.stringify({ framework: 'v9.0.0', faces: ['..\\..\\watchfaces\\gridlock'] }), 'watchfaces/gridlock/pebble.appinfo.json': '{ "name": "gridlock" }' });
+
+    const result = () => unitFaces(path.join(root, 'libs', 'kit'));
+
+    expect(result).toThrow('Write it with forward slashes');
+  });
+
+  /** A listed folder that holds no face, such as its parent, would build nothing for the face meant. */
+  test('refuses a listed folder with no appinfo', () => {
+    const root = makeTree({ 'libs/kit/paf.lib.json': libPin('gridlock'), 'watchfaces/gridlock/src/.gitkeep': '' });
+
+    const result = () => unitFaces(path.join(root, 'libs', 'kit'));
+
+    expect(result).toThrow('kit/paf.lib.json lists ../../watchfaces/gridlock, which holds no pebble.appinfo.json. List the face\'s own folder');
+  });
+
+  /** A face in a lib is named by its folder, so two folders of one name would build into one sandbox and one release tag. */
+  test('refuses two listed faces with the same folder name', () => {
+    const root = makeTree({
+      'libs/kit/paf.lib.json': JSON.stringify({ faces: ['../../watchfaces/clock', '../../watchapps/clock'] }),
+      'watchfaces/clock/pebble.appinfo.json': '{}',
+      'watchapps/clock/pebble.appinfo.json': '{}',
+    });
+
+    const result = () => unitFaces(path.join(root, 'libs', 'kit'));
+
+    expect(result).toThrow('kit/paf.lib.json lists ../../watchfaces/clock and ../../watchapps/clock, and a face in a lib is named by its folder, so both would be clock. Rename one of the folders');
+  });
+
+  /** Every command reads the lib's settings, so a face's own file, its pin or its plugin settings, would be passed over without a word. */
+  test('refuses a listed face that keeps a paf.config.json of its own', () => {
+    const root = makeTree({
+      'libs/kit/paf.lib.json': libPin('gridlock'),
+      'watchfaces/gridlock/pebble.appinfo.json': '{}',
+      'watchfaces/gridlock/paf.config.json': PIN,
+    });
+
+    const result = () => unitFaces(path.join(root, 'libs', 'kit'));
+
+    expect(result).toThrow(/^\.\.\/\.\.\/watchfaces\/gridlock\/paf\.config\.json is never read, since a face in a lib builds with the lib's framework and settings/);
+  });
+
+  /** A family read as no faces would sync and pass with nothing built, so it says how to move to a lib or which paf still reads it. */
+  test('refuses a family left from paf 2, saying what to do', () => {
+    const root = path.join(makeTree({
+      'watchfaces/mosaic/core/.gitkeep': '',
+      'watchfaces/mosaic/gridlock/pebble.appinfo.json': '{ "name": "gridlock" }',
+    }), 'watchfaces', 'mosaic');
+
+    const result = () => unitFaces(root);
+
+    expect(result).toThrow('mosaic is a family, with gridlock beside its core/, and paf 3.0.0 reads libs instead. Move core/ to libs/mosaic/src and its settings to libs/mosaic/paf.lib.json, list the faces\' folders there under faces, or stay on paf 2.2.1');
   });
 
   /** A face of its own still holding config/pebble.appinfo.json read as a unit with no faces, so its build said there was no such face. */
@@ -126,17 +269,17 @@ describe('unitFaces', () => {
     expect(result).toThrow(/^config\/pebble\.appinfo\.json is where framework 3 keeps an appinfo/);
   });
 
-  /** A family face left with its appinfo in config/ dropped out of the family without a word. */
-  test('names each family face that keeps its appinfo in config/', () => {
+  /** A lib's face left with its appinfo in config/ would be refused as holding no appinfo, which hides what to move. */
+  test("names a lib's face that keeps its appinfo in config/", () => {
     const root = makeTree({
-      'core/.gitkeep': '',
-      'gridlock/pebble.appinfo.json': '{ "name": "gridlock" }',
-      'sidereel/config/pebble.appinfo.json': '{ "name": "sidereel" }',
+      'libs/kit/paf.lib.json': libPin('gridlock', 'sidereel'),
+      'watchfaces/gridlock/pebble.appinfo.json': '{}',
+      'watchfaces/sidereel/config/pebble.appinfo.json': '{}',
     });
 
-    const result = () => unitFaces(root);
+    const result = () => unitFaces(path.join(root, 'libs', 'kit'));
 
-    expect(result).toThrow(/^sidereel\/config\/pebble\.appinfo\.json is where framework 3/);
+    expect(result).toThrow(/^\.\.\/\.\.\/watchfaces\/sidereel\/config\/pebble\.appinfo\.json is where framework 3/);
   });
 
   /** A name that was not a string became the face's name here, while the plugin check named the unit by its folder, so status lost the plugin app mark. */
@@ -150,13 +293,13 @@ describe('unitFaces', () => {
 });
 
 describe('findUnit', () => {
-  /** A face in a family moves with its family, so naming the face has to reach the family's unit. */
-  test('finds the unit holding a face by the face name', () => {
+  /** A face in a lib builds in the lib, so naming the face has to reach the lib's unit. */
+  test('finds the lib holding a face by the face name', () => {
     const units = findUnits(repo());
 
     const result = findUnit(units, 'sidereel').rel;
 
-    expect(result).toBe('watchfaces/mosaic');
+    expect(result).toBe('libs/panel-kit');
   });
 });
 
@@ -164,12 +307,10 @@ describe('allFaces', () => {
   /** A face's name is its build folder and its release tag, so two faces with one name would overwrite each other. */
   test('refuses two faces with the same name', () => {
     const root = makeTree({
-      'watchfaces/one/paf.config.json': PIN,
-      'watchfaces/one/core/.gitkeep': '',
-      'watchfaces/one/clock/pebble.appinfo.json': '{}',
+      'libs/one/paf.lib.json': JSON.stringify({ faces: ['../../watchfaces/clock'] }),
+      'watchfaces/clock/pebble.appinfo.json': '{}',
       'watchfaces/two/paf.config.json': PIN,
-      'watchfaces/two/core/.gitkeep': '',
-      'watchfaces/two/clock/pebble.appinfo.json': '{}',
+      'watchfaces/two/pebble.appinfo.json': '{ "name": "clock" }',
     });
 
     const result = () => allFaces(findUnits(root));
@@ -192,9 +333,8 @@ describe('allFaces', () => {
   /** One half-edited appinfo stopped build, gen, and sync for every unit, however unrelated. */
   test('leaves out a unit it cannot read and names it', () => {
     const root = makeTree({
-      'watchfaces/mosaic/paf.config.json': '{}',
-      'watchfaces/mosaic/core/.gitkeep': '',
-      'watchfaces/mosaic/gridlock/pebble.appinfo.json': '{ "name": "gridlock" }',
+      'libs/kit/paf.lib.json': libPin('gridlock'),
+      'watchfaces/gridlock/pebble.appinfo.json': '{ "name": "gridlock" }',
       'watchfaces/sketchbook/paf.config.json': '{}',
       'watchfaces/sketchbook/pebble.appinfo.json': '{ half edited',
     });
@@ -223,13 +363,13 @@ describe('pluginApps', () => {
   /** A watchface marked as a plugin app would be refused a framework it builds on fine. */
   test('leaves out faces with no projectType or another one', () => {
     const root = makeTree({
-      'core/.gitkeep': '',
-      'gridlock/pebble.appinfo.json': '{ "name": "gridlock" }',
-      'sidereel/pebble.appinfo.json': '{ "name": "sidereel", "projectType": "native" }',
-      'agenda/pebble.appinfo.json': '{ "name": "agenda", "projectType": "plugin" }',
+      'libs/kit/paf.lib.json': libPin('gridlock', 'sidereel', 'agenda'),
+      'watchfaces/gridlock/pebble.appinfo.json': '{ "name": "gridlock" }',
+      'watchfaces/sidereel/pebble.appinfo.json': '{ "name": "sidereel", "projectType": "native" }',
+      'watchfaces/agenda/pebble.appinfo.json': '{ "name": "agenda-appinfo", "projectType": "plugin" }',
     });
 
-    const result = pluginApps(root);
+    const result = pluginApps(path.join(root, 'libs', 'kit'));
 
     expect(result).toEqual(['agenda']);
   });
@@ -245,18 +385,18 @@ describe('pluginApps', () => {
 
   /** A half-edited watchface appinfo is named by whatever reads the faces, so its unit must not be refused as a plugin app. */
   test('counts a face whose appinfo cannot be read as not a plugin app', () => {
-    const root = makeTree({ 'core/.gitkeep': '', 'gridlock/pebble.appinfo.json': '{ "name": ' });
+    const root = makeTree({ 'libs/kit/paf.lib.json': libPin('gridlock'), 'watchfaces/gridlock/pebble.appinfo.json': '{ "name": ' });
 
-    const result = pluginApps(root);
+    const result = pluginApps(path.join(root, 'libs', 'kit'));
 
     expect(result).toEqual([]);
   });
 
   /** A plugin app half-edited on a pin before framework 6 slipped past the check and stopped partway in an old framework's build. */
   test('counts an appinfo that cannot be read but still sets the plugin projectType as a plugin app', () => {
-    const root = makeTree({ 'core/.gitkeep': '', 'calendar-ical/pebble.appinfo.json': '{ "name": "calendar-ical", "projectType": "plugin", ' });
+    const root = makeTree({ 'libs/kit/paf.lib.json': libPin('calendar-ical'), 'watchfaces/calendar-ical/pebble.appinfo.json': '{ "name": "calendar-ical", "projectType": "plugin", ' });
 
-    const result = pluginApps(root);
+    const result = pluginApps(path.join(root, 'libs', 'kit'));
 
     expect(result).toEqual(['calendar-ical']);
   });

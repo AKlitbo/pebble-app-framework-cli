@@ -7,7 +7,7 @@ import { listTags, mirrorOf } from '../framework/mirror.ts';
 import { compareTags, isPrerelease } from '../framework/tags.ts';
 import { frameworkEngines, wrongNode } from '../framework/engines.ts';
 import { compareVersions, parsePebbleVersion, parseToolchain, type Toolchain } from '../framework/toolchain.ts';
-import { fillableTags, floorFor, latestTag, pinnedTag, readListed } from '../unit/config.ts';
+import { fillableTags, floorFor, isLib, latestTag, pinnedTag, readListed } from '../unit/config.ts';
 import { oldAppinfoProblem, pluginApps, unitFaces, type Unit } from '../repo/units.ts';
 import type { Context } from '../shared/context.ts';
 import { installState, lockHash, readInstallStamp } from '../unit/install.ts';
@@ -186,7 +186,7 @@ export function status(ctx: Context): number {
   for (const unit of units) {
     const apps = pluginApps(unit.dir);
     // the same tag paf pin <unit> latest takes, never a release it would refuse for this unit
-    const latest = latestTag(known, floorFor(apps));
+    const latest = latestTag(known, floorFor(apps, isLib(unit.dir)));
 
     appOnCandidate ||= apps.length > 0 && latest !== null && isPrerelease(latest);
     rows.push([unit.where, facesOf(unit, apps), tagOf(unit), latest ?? '?', unitState(ctx, unit, apps)]);
@@ -287,6 +287,14 @@ export function doctor(ctx: Context): number {
 
     if (oldAppinfo) {
       say('problem', oldAppinfo);
+    } else {
+      // a lib listing a folder that is not there, or a family left from paf 2, is named here rather than
+      // left as a ? in paf status
+      try {
+        unitFaces(unit.dir);
+      } catch (error) {
+        say('problem', `${unit.where}: ${messageOf(error)}`);
+      }
     }
 
     // nothing else doctor reads looks at the unit's package.json, so one that cannot be read is named here

@@ -4,7 +4,8 @@
  * The file carries the unit's plugins and its own generators as well as its pin, and a shape paf cannot
  * use has to stop with the file named, rather than fail later inside a command that reads it. A unit
  * holding a plugin app only takes framework 6 or later, so latest has to keep to the tags above that
- * floor, candidates included while framework 6 has no release.
+ * floor, candidates included while framework 6 has no release. A lib reads the same way from its
+ * paf.lib.json, and only takes framework 9 or later, since an older framework cannot find its faces.
  */
 import { describe, expect, test } from 'vitest';
 import { makeTree } from '../testing/tree.ts';
@@ -81,6 +82,33 @@ describe('readConfig', () => {
     const result = Object.keys(readConfig(root).plugins);
 
     expect(result).toEqual(['thumbnails', 'icons']);
+  });
+});
+
+describe('a lib', () => {
+  /** A lib synced onto framework 8 would hold a framework that reads its folder as the face, so it finds none of its faces. */
+  test('refuses a pin before framework 9, naming paf.lib.json', () => {
+    const root = makeTree({ 'kit/paf.lib.json': JSON.stringify({ framework: 'v8.0.0', faces: [] }) });
+
+    const result = () => readConfig(`${root}/kit`);
+
+    expect(result).toThrow('kit/paf.lib.json pins v8.0.0, which is framework 8, and a lib needs framework 9 or later. Move it with paf pin kit <tag>');
+  });
+
+  /** A lib keeps its plugins in paf.lib.json, and reading paf.config.json instead would sync it with none. */
+  test('reads its settings from paf.lib.json', () => {
+    const root = makeTree({ 'paf.lib.json': JSON.stringify({ framework: 'v9.0.0', faces: [], plugins: { icons: {} } }) });
+
+    const result = Object.keys(readConfig(root).plugins);
+
+    expect(result).toEqual(['icons']);
+  });
+
+  /** latest for a lib has to be a framework 9 tag, or pin latest would write a pin the sync straight after refuses. */
+  test('takes latest from framework 9 on', () => {
+    const result = latestTag(['v8.0.0', 'v9.0.0-rc.1'], floorFor([], true));
+
+    expect(result).toBe('v9.0.0-rc.1');
   });
 });
 

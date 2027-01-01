@@ -1,5 +1,6 @@
 /**
- * A unit's paf.config.json: the framework tag it builds on, the commit that tag pointed at when it was
+ * A unit's settings file: paf.config.json for a face of its own, or paf.lib.json for a lib, which lists
+ * its faces beside the same settings. Either holds the framework tag the unit builds on, the commit that tag pointed at when it was
  * pinned, the framework plugins it lists with each one's settings, and its own generators. A tag that
  * later points somewhere else is caught against the recorded commit rather than followed quietly.
  */
@@ -9,8 +10,31 @@ import { majorOf, newestTag } from '../framework/tags.ts';
 import { messageOf } from '../shared/errors.ts';
 import { isObject, isScript } from '../shared/json.ts';
 
-/** The file that makes a folder a unit. */
+/** The file that makes a folder a unit of its own. */
 export const CONFIG_FILE = 'paf.config.json';
+
+/** The file that makes a folder under libs/ a lib, which lists the faces that build against it. */
+export const LIB_FILE = 'paf.lib.json';
+
+/**
+ * Whether a folder is a lib, by the paf.lib.json in it.
+ *
+ * @param dir The folder.
+ * @return True for a lib.
+ */
+export function isLib(dir: string): boolean {
+  return fs.existsSync(path.join(dir, LIB_FILE));
+}
+
+/**
+ * The settings file a unit keeps: paf.lib.json for a lib, paf.config.json for any other unit.
+ *
+ * @param dir The unit's folder.
+ * @return The file's name.
+ */
+export function configFileIn(dir: string): string {
+  return isLib(dir) ? LIB_FILE : CONFIG_FILE;
+}
 
 /**
  * The oldest framework major this paf fills. paf reads the framework's layout, `src/` copied into a
@@ -26,13 +50,24 @@ export const FRAMEWORK_MIN_MAJOR = 4;
 export const PLUGIN_APP_MIN_MAJOR = 6;
 
 /**
- * The oldest framework major a unit can take: framework 6 for a unit holding a plugin app, and the
- * oldest this paf fills for any other.
+ * The oldest framework major a lib builds on. An older framework reads a face's folder as its unit, so it
+ * finds none of a lib's faces, which sit outside it.
+ */
+export const LIB_MIN_MAJOR = 9;
+
+/**
+ * The oldest framework major a unit can take: framework 9 for a lib, framework 6 for a unit holding a
+ * plugin app, and the oldest this paf fills for any other.
  *
  * @param pluginApps The unit's plugin apps.
+ * @param lib Whether the unit is a lib.
  * @return The major.
  */
-export function floorFor(pluginApps: string[]): number {
+export function floorFor(pluginApps: string[], lib = false): number {
+  if (lib) {
+    return LIB_MIN_MAJOR;
+  }
+
   return pluginApps.length ? PLUGIN_APP_MIN_MAJOR : FRAMEWORK_MIN_MAJOR;
 }
 
@@ -94,10 +129,10 @@ export function latestTag(tags: string[], floor = FRAMEWORK_MIN_MAJOR): string |
  * which unit.
  *
  * @param dir The unit's folder.
- * @return Such as mosaic/paf.config.json.
+ * @return Such as my-face/paf.config.json or my-lib/paf.lib.json.
  */
 export function configName(dir: string): string {
-  return `${path.basename(path.resolve(dir))}/${CONFIG_FILE}`;
+  return `${path.basename(path.resolve(dir))}/${configFileIn(dir)}`;
 }
 
 /**
@@ -129,7 +164,7 @@ export type UnitGen = {
 };
 
 /**
- * Everything a unit's paf.config.json says. `plugins` keeps the order the file lists them in, which is
+ * Everything a unit's settings file says. `plugins` keeps the order the file lists them in, which is
  * the order their generators run in.
  */
 export type UnitConfig = Pin & {
@@ -137,12 +172,12 @@ export type UnitConfig = Pin & {
   gen: Record<string, UnitGen>;
 };
 
-/** paf.config.json parsed, which is every read of the file, whatever it then checks. */
+/** The unit's settings file parsed, which is every read of the file, whatever it then checks. */
 function parseConfigFile(dir: string): unknown {
-  return JSON.parse(fs.readFileSync(path.join(dir, CONFIG_FILE), 'utf8'));
+  return JSON.parse(fs.readFileSync(path.join(dir, configFileIn(dir)), 'utf8'));
 }
 
-/** paf.config.json as it is on disk, with an error naming the file when it cannot be read. */
+/** The unit's settings file as it is on disk, with an error naming the file when it cannot be read. */
 function readConfigFile(dir: string): Record<string, unknown> {
   const file = configName(dir);
   let data: unknown;
@@ -191,7 +226,7 @@ function genFrom(data: Record<string, unknown>, file: string): UnitConfig['gen']
   }
 
   if (!isObject(data.gen)) {
-    throw new Error(`${file} has a gen that is not a map of generator names, such as { "vibrant": { "script": "core/tools/vibrant.ts" } }`);
+    throw new Error(`${file} has a gen that is not a map of generator names, such as { "vibrant": { "script": "src/tools/vibrant.ts" } }`);
   }
 
   const gen: UnitConfig['gen'] = {};
@@ -224,7 +259,7 @@ function genFrom(data: Record<string, unknown>, file: string): UnitConfig['gen']
   return gen;
 }
 
-/** The unit's settings in paf.config.json's data, or null for the pin when it names no framework yet. */
+/** The unit's settings in the settings file's data, or null for the pin when it names no framework yet. */
 function configFrom(data: Record<string, unknown>, file: string): UnitConfig | null {
   const plugins = pluginsFrom(data, file);
   const gen = genFrom(data, file);
@@ -237,7 +272,7 @@ function configFrom(data: Record<string, unknown>, file: string): UnitConfig | n
 }
 
 /**
- * Reads a unit's paf.config.json for a command that uses its framework.
+ * Reads a unit's settings file for a command that uses its framework.
  *
  * A pin this paf cannot fill, such as one a unit kept when its file was renamed from paf 1.0.0's,
  * stops here, so status shows it as a problem and a build stops before it fetches anything.
@@ -259,11 +294,17 @@ export function readConfig(dir: string): UnitConfig {
     throw new Error(`${file} pins ${why}. This paf fills framework ${FRAMEWORK_MIN_MAJOR} and later, so move the unit to one of those tags with paf pin`);
   }
 
+  const major = majorOf(config.framework);
+
+  if (isLib(dir) && major !== null && major < LIB_MIN_MAJOR) {
+    throw new Error(`${file} pins ${config.framework}, which is framework ${major}, and a lib needs framework ${LIB_MIN_MAJOR} or later. Move it with paf pin ${path.basename(path.resolve(dir))} <tag>`);
+  }
+
   return config;
 }
 
 /**
- * Reads a unit's paf.config.json for a pin, which may be moving it for the first time. A pin to a
+ * Reads a unit's settings file for a pin, which may be moving it for the first time. A pin to a
  * framework this paf cannot fill is read rather than refused, since paf pin is how a unit moves off it.
  *
  * @param dir The unit's folder.
@@ -274,7 +315,7 @@ export function readConfigIfSet(dir: string): UnitConfig | null {
 }
 
 /**
- * The tag a unit's paf.config.json names, read without checking the rest of the file, for a status line
+ * The tag a unit's settings file names, read without checking the rest of the file, for a status line
  * that shows the pin even when the plugins or gen beside it are wrong.
  *
  * @param dir The unit's folder.
@@ -306,7 +347,7 @@ export function readListed(dir: string): { plugins: string[]; gen: UnitConfig['g
 }
 
 /**
- * Writes the pin into a unit's paf.config.json.
+ * Writes the pin into a unit's settings file. A lib keeps its faces list along with every other key.
  *
  * @param dir The unit's folder.
  * @param pin The tag and its commit.
@@ -324,5 +365,5 @@ export function writePin(dir: string, pin: Pin): void {
     kept = {};
   }
 
-  fs.writeFileSync(path.join(dir, CONFIG_FILE), JSON.stringify({ ...kept, framework: pin.framework, commit: pin.commit }, null, 2) + '\n');
+  fs.writeFileSync(path.join(dir, configFileIn(dir)), JSON.stringify({ ...kept, framework: pin.framework, commit: pin.commit }, null, 2) + '\n');
 }

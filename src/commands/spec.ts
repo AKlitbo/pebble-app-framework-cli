@@ -7,7 +7,8 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { APPINFO_REL, findUnit, unitFaces, type Unit } from '../repo/units.ts';
+import { APPINFO_REL, findUnit, libName, unitFaces, type Unit } from '../repo/units.ts';
+import { isLib } from '../unit/config.ts';
 import type { Context } from '../shared/context.ts';
 import { messageOf } from '../shared/errors.ts';
 import { inSentence } from '../shared/words.ts';
@@ -32,7 +33,7 @@ const FRAMEWORK_C = [CORE_DIR, 'paf/c/pebble'];
 /** The host stubs and Unity, last on the include path, after everything the watch build also has. */
 const SPEC_TOOLS = [`${C_SPEC_DIR}/host`, `${C_SPEC_DIR}/unity`];
 
-/** The folder under targets/spec/ holding the link a family's headers are included through. */
+/** The folder under targets/spec/ holding the link a lib's headers are included through. */
 const LINK_DIR = `${SPEC_DIR}/.inc`;
 
 /** The folder under targets/spec/ holding core's and Unity's objects. */
@@ -47,11 +48,17 @@ export type SpecRun = {
   program: string;
 };
 
-/** A unit's spec programs, the specs that sit where paf cannot tell how to build them, and a family's name. */
+/** A lib's shared C, from the lib. */
+const LIB_C = 'src/c';
+
+/** The folder under a face's programs holding the lib's specs built for that face, beside its own src/. */
+const LIB_PROGRAMS = 'lib';
+
+/** A unit's spec programs, the specs that sit where paf cannot tell how to build them, and a lib's name. */
 export type FoundSpecs = {
   runs: SpecRun[];
   stray: string[];
-  family: string | null;
+  lib: string | null;
 };
 
 /** Every file under a folder whose name passes a test, from the unit, with forward slashes, in path order. */
@@ -73,35 +80,14 @@ function filesUnder(unitDir: string, from: string, wanted: (name: string) => boo
 }
 
 /**
- * The name a family's headers are included under, the same one the framework's build stages its core as.
- * It is the unit's folder name unless the unit's package.json sets `"framework": { "family": "<name>" }`.
+ * The program a spec builds into, always inside targets/spec/. It keeps the .spec, so weather.spec.c and a
+ * weather/ folder of specs beside it never ask for one path as a file and a folder.
+ *
+ * @param file The spec, from wherever its program's path should start, such as src/c/x.spec.c.
+ * @param under The folders it goes under first, such as the face it runs for.
  */
-function familyName(unitDir: string): string {
-  let set: unknown;
-
-  try {
-    set = JSON.parse(fs.readFileSync(path.join(unitDir, 'package.json'), 'utf8'))?.framework?.family;
-  } catch {
-    set = undefined;
-  }
-
-  const name = typeof set === 'string' && set ? set : path.basename(path.resolve(unitDir));
-
-  // the name becomes a link under targets/spec/, so a slash or a leading dot would put it somewhere else
-  if (name.startsWith('.') || /[\\/]/.test(name)) {
-    throw new Error(`the family name "${name}" cannot start with a dot or hold a slash. Set "framework": { "family": "<name>" } in package.json`);
-  }
-
-  return name;
-}
-
-/**
- * The program a spec builds into, with the face it runs for in front when there is one. It keeps the
- * .spec, so weather.spec.c and a weather/ folder of specs beside it never ask for one path as a file and
- * a folder.
- */
-function programOf(file: string, face: string | null): string {
-  return path.posix.join(SPEC_DIR, face ?? '', file.replace(/\.c$/, ''));
+function programOf(file: string, ...under: string[]): string {
+  return path.posix.join(SPEC_DIR, ...under, file.replace(/\.c$/, ''));
 }
 
 /**
@@ -124,17 +110,26 @@ function pluginC(unitDir: string): string[] {
 /**
  * Finds a unit's specs and works out each program they make.
  *
- * In a unit that is a face, a spec sits under src/c and builds with src/c on the path. In a family a face's
- * spec sits under its own src/c and builds with that, the family's core/c, and a link named for the family
- * to core/c, since the family's headers are included as `<family>/...`. A spec under core/c runs once for
+ * In a unit that is a face, a spec sits under src/c and builds with src/c on the path. In a lib a face's
+ * spec sits under its own src/c and builds with that, the lib's src/c, and a link named for the lib to
+ * src/c, since the lib's headers are included as `<lib>/...`. A spec under the lib's src/c runs once for
  * each face with a src/c, with that face's src/c on the path, since it may read a header only the face has,
  * such as a ring size. A spec anywhere else is stray, since nothing says what it builds with.
  *
+ * A lib's faces sit outside it, so their specs are named from the lib through `..`. Each program is named
+ * by the face's folder name instead, so every one lands inside the lib's targets/spec/.
+ *
  * @param unitDir The unit's folder.
- * @return The programs, the stray specs, and the family's name, or null for a unit that is a face.
+ * @return The programs, the stray specs, and the lib's name, or null for a unit that is a face.
  */
 export function findSpecs(unitDir: string): FoundSpecs {
-  const specs = filesUnder(unitDir, '.', (name) => name.endsWith('.spec.c'));
+  const lib = isLib(unitDir);
+  const faces = lib ? unitFaces(unitDir) : [];
+  // a face the lib lists from inside its own folder is walked with the lib, so a spec is only counted once
+  const specs = [...new Set([
+    ...filesUnder(unitDir, '.', (name) => name.endsWith('.spec.c')),
+    ...faces.filter((face) => fs.existsSync(path.join(unitDir, face.rel))).flatMap((face) => filesUnder(unitDir, face.rel, (name) => name.endsWith('.spec.c'))),
+  ])].sort();
   const sourcesOf = (file: string): string[] => {
     const sibling = file.replace(/\.spec\.c$/, '.c');
 
@@ -143,40 +138,51 @@ export function findSpecs(unitDir: string): FoundSpecs {
   const runs: SpecRun[] = [];
   const stray: string[] = [];
 
-  if (fs.existsSync(path.join(unitDir, APPINFO_REL))) {
+  if (!lib) {
+    const face = fs.existsSync(path.join(unitDir, APPINFO_REL));
+
+    // a unit that is not a face reads its faces, which names a family left from paf 2 rather than calling
+    // every one of its specs stray
+    if (!face && specs.length) {
+      unitFaces(unitDir);
+    }
+
     for (const file of specs) {
-      if (file.startsWith('src/c/')) {
-        runs.push({ spec: file, sources: sourcesOf(file), includes: ['src/c'], face: null, program: programOf(file, null) });
+      if (face && file.startsWith('src/c/')) {
+        runs.push({ spec: file, sources: sourcesOf(file), includes: ['src/c'], face: null, program: programOf(file) });
       } else {
         stray.push(file);
       }
     }
 
-    return { runs, stray, family: null };
+    return { runs, stray, lib: null };
   }
 
-  const faces = unitFaces(unitDir).map((face) => face.rel).filter((rel) => fs.existsSync(path.join(unitDir, rel, 'src', 'c')));
-  const family = specs.length ? familyName(unitDir) : null;
-  const familyIncludes = ['core/c', LINK_DIR];
+  const withC = faces.filter((face) => fs.existsSync(path.join(unitDir, face.rel, 'src', 'c')));
+  const name = specs.length ? libName(unitDir) : null;
+  const libIncludes = [LIB_C, LINK_DIR];
 
   for (const file of specs) {
-    const face = faces.find((rel) => file.startsWith(`${rel}/src/c/`));
+    const face = withC.find((each) => file.startsWith(`${each.rel}/src/c/`));
 
-    if (file.startsWith('core/c/')) {
-      // with no face to read a header from, the spec still runs once on the family's own folders
-      for (const each of faces.length ? faces : [null]) {
-        const includes = each ? [`${each}/src/c`, ...familyIncludes] : familyIncludes;
+    if (face) {
+      // the face's own spec, named from the face's folder rather than through the lib's ..
+      const own = file.slice(face.rel.length + 1);
 
-        runs.push({ spec: file, sources: sourcesOf(file), includes, face: each, program: programOf(file, each) });
+      runs.push({ spec: file, sources: sourcesOf(file), includes: [`${face.rel}/src/c`, ...libIncludes], face: null, program: programOf(own, face.name) });
+    } else if (file.startsWith(`${LIB_C}/`)) {
+      // with no face to read a header from, the spec still runs once on the lib's own folders
+      for (const each of withC.length ? withC : [null]) {
+        const includes = each ? [`${each.rel}/src/c`, ...libIncludes] : libIncludes;
+
+        runs.push({ spec: file, sources: sourcesOf(file), includes, face: each?.name ?? null, program: each ? programOf(file, each.name, LIB_PROGRAMS) : programOf(file, LIB_PROGRAMS) });
       }
-    } else if (face) {
-      runs.push({ spec: file, sources: sourcesOf(file), includes: [`${face}/src/c`, ...familyIncludes], face: null, program: programOf(file, null) });
     } else {
       stray.push(file);
     }
   }
 
-  return { runs, stray, family };
+  return { runs, stray, lib: name };
 }
 
 /** Runs the C compiler in a unit and says whether it passed, naming cc once when it is not there at all. */
@@ -218,15 +224,15 @@ function buildObjects(ctx: Context, unit: Unit): string[] | null {
   return objects;
 }
 
-/** Points targets/spec/.inc/<family> at the family's core/c, so `<family>/...` includes find it. */
-function linkFamily(unit: Unit, family: string): void {
-  const link = path.join(unit.dir, ...LINK_DIR.split('/'), family);
+/** Points targets/spec/.inc/<lib> at the lib's src/c, so `<lib>/...` includes find it. */
+function linkLib(unit: Unit, name: string): void {
+  const link = path.join(unit.dir, ...LINK_DIR.split('/'), name);
 
   fs.mkdirSync(path.dirname(link), { recursive: true });
   fs.rmSync(link, { force: true });
 
   // the type only counts on Windows, where a junction needs no admin rights
-  fs.symlinkSync(path.join(unit.dir, 'core', 'c'), link, 'junction');
+  fs.symlinkSync(path.join(unit.dir, ...LIB_C.split('/')), link, 'junction');
 }
 
 /**
@@ -245,7 +251,7 @@ function specUnit(ctx: Context, unit: Unit): string[] {
   }
 
   if (found.stray.length) {
-    ctx.print(`${unit.where}: ${inSentence(found.stray)} ${found.stray.length === 1 ? 'sits' : 'sit'} outside a face's src/c and a family's core/c, so paf cannot tell what ${found.stray.length === 1 ? 'it builds' : 'they build'} with. Move each beside the C it covers`);
+    ctx.print(`${unit.where}: ${inSentence(found.stray)} ${found.stray.length === 1 ? 'sits' : 'sit'} outside a face's src/c and a lib's src/c, so paf cannot tell what ${found.stray.length === 1 ? 'it builds' : 'they build'} with. Move each beside the C it covers`);
     return [unit.where];
   }
 
@@ -269,8 +275,8 @@ function specUnit(ctx: Context, unit: Unit): string[] {
   try {
     objects = buildObjects(ctx, unit);
 
-    if (found.family) {
-      linkFamily(unit, found.family);
+    if (found.lib) {
+      linkLib(unit, found.lib);
     }
   } catch (error) {
     ctx.print(`${unit.where}: ${messageOf(error)}`);

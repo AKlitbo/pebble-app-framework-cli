@@ -8,7 +8,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, test } from 'vitest';
-import { COMMIT, currentUnit, fakeRunner, makeContext, makeTree, type Call } from '../testing/tree.ts';
+import { COMMIT, currentLib, fakeRunner, makeContext, makeTree, type Call } from '../testing/tree.ts';
 import { frameworkPackageHash } from '../unit/framework.ts';
 import { INSTALL_STAMP } from '../unit/install.ts';
 import { SCRIPT_FLAGS } from '../unit/scripts.ts';
@@ -25,30 +25,28 @@ const KEYS: Record<string, object> = {
 };
 
 /**
- * The files of a family unit with a gridlock face, current for the plugins it lists, whose paf/ holds
- * the keys above.
+ * The files of a lib with one face, gridlock unless named, current for the plugins it lists, whose paf/
+ * holds the keys above. Each extra file is named from the lib, so a face's file goes through ../../.
  */
-function keyedUnit(name: string, plugins: string[], extra: Record<string, string> = {}, unitGen: object = {}): Record<string, string> {
-  const dir = `watchfaces/${name}`;
+function keyedUnit(name: string, plugins: string[], extra: Record<string, string> = {}, unitGen: object = {}, face = 'gridlock'): Record<string, string> {
+  const dir = `libs/${name}`;
   const files: Record<string, string> = {
-    ...currentUnit(name),
-    [`${dir}/paf.config.json`]: JSON.stringify({ framework: 'v4.1.0', commit: COMMIT, plugins: Object.fromEntries(plugins.map((plugin) => [plugin, {}])), gen: unitGen }),
-    [`${dir}/paf/.paf.json`]: JSON.stringify({ commit: COMMIT, tag: 'v4.1.0', plugins }),
+    ...currentLib(name, [face], 'v9.0.0'),
+    [`${dir}/paf.lib.json`]: JSON.stringify({ framework: 'v9.0.0', commit: COMMIT, faces: [`../../watchfaces/${face}`], plugins: Object.fromEntries(plugins.map((plugin) => [plugin, {}])), gen: unitGen }),
+    [`${dir}/paf/.paf.json`]: JSON.stringify({ commit: COMMIT, tag: 'v9.0.0', plugins }),
     [`${dir}/paf/package.json`]: JSON.stringify({ paf: KEYS.core }),
-    [`${dir}/core/.gitkeep`]: '',
-    [`${dir}/gridlock/pebble.appinfo.json`]: '{ "name": "gridlock" }',
   };
 
   for (const plugin of plugins) {
     files[`${dir}/paf/plugins/${plugin}/package.json`] = JSON.stringify({ paf: KEYS[plugin] });
   }
 
-  return { ...files, ...Object.fromEntries(Object.entries(extra).map(([file, text]) => [`${dir}/${file}`, text])) };
+  return { ...files, ...Object.fromEntries(Object.entries(extra).map(([file, text]) => [path.posix.normalize(`${dir}/${file}`), text])) };
 }
 
 /** Records the install as made from paf/ as it now is, so readying the unit runs nothing. */
 function settle(root: string, name: string): void {
-  const unit = path.join(root, 'watchfaces', name);
+  const unit = path.join(root, 'libs', name);
   const file = path.join(unit, 'node_modules', INSTALL_STAMP);
   const stamp = JSON.parse(fs.readFileSync(file, 'utf8'));
 
@@ -91,40 +89,40 @@ function scripts(root: string, calls: Call[]): string[][] {
 describe('gen', () => {
   /** --theme all bakes every theme, so passing it to a single background run would ignore the theme the person typed. */
   test('passes allArgs to gen all and not to a single kind', () => {
-    const { root, ctx, calls } = setUp({ mosaic: keyedUnit('mosaic', ['frame'], { 'gridlock/frame/frame.config.json': '{}' }) });
+    const { root, ctx, calls } = setUp({ mosaic: keyedUnit('mosaic', ['frame'], { '../../watchfaces/gridlock/frame/frame.config.json': '{}' }) });
 
     gen(ctx, 'gridlock', 'all', []);
     gen(ctx, 'gridlock', 'background', ['--theme', 'dark']);
 
     expect(scripts(root, calls)).toEqual([
-      ['watchfaces/mosaic/paf/plugins/frame/generate-background.ts', 'gridlock', '--frame', 'all', '--theme', 'all'],
-      ['watchfaces/mosaic/paf/plugins/frame/generate-background.ts', 'gridlock', '--theme', 'dark'],
+      ['libs/mosaic/paf/plugins/frame/generate-background.ts', 'gridlock', '--frame', 'all', '--theme', 'all'],
+      ['libs/mosaic/paf/plugins/frame/generate-background.ts', 'gridlock', '--theme', 'dark'],
     ]);
   });
 
   /**
-   * A face without icons.json has no icons to make, and the Clay builder of a family lives in its core,
-   * which is the one case the core is looked in for.
+   * A face without icons.json has no icons to make, and the Clay builder of a lib lives in its own
+   * src/pkjs, which is the one case the lib is looked in for.
    */
-  test('skips a generator the face lacks inputs for and finds the Clay builder in the family core', () => {
-    const { root, ctx, calls } = setUp({ mosaic: keyedUnit('mosaic', ['icons'], { 'core/pkjs/clay/builder/index.ts': '' }) });
+  test('skips a generator the face lacks inputs for and finds the Clay builder in the lib', () => {
+    const { root, ctx, calls } = setUp({ mosaic: keyedUnit('mosaic', ['icons'], { 'src/pkjs/clay/builder/index.ts': '' }) });
 
     gen(ctx, 'gridlock', 'all', []);
 
-    expect(scripts(root, calls)).toEqual([['watchfaces/mosaic/paf/tools/clay-components/generate-components.ts', 'gridlock']]);
+    expect(scripts(root, calls)).toEqual([['libs/mosaic/paf/tools/clay-components/generate-components.ts', 'gridlock']]);
   });
 
   /** The colour table the unit makes from the Clay output has to be written before the icons read it. */
   test('runs the unit generator right after the one it names, from the unit', () => {
-    const unit = keyedUnit('mosaic', ['icons'], { 'core/pkjs/clay/builder/index.ts': '', 'gridlock/resources/icons.json': '{}' }, { vibrant: { script: 'core/tools/vibrant.ts', after: 'clay' } });
+    const unit = keyedUnit('mosaic', ['icons'], { 'src/pkjs/clay/builder/index.ts': '', '../../watchfaces/gridlock/resources/icons.json': '{}' }, { vibrant: { script: 'src/tools/vibrant.ts', after: 'clay' } });
     const { root, ctx, calls } = setUp({ mosaic: unit });
 
     gen(ctx, 'gridlock', 'all', []);
 
     expect(scripts(root, calls).map(([script]) => script)).toEqual([
-      'watchfaces/mosaic/paf/tools/clay-components/generate-components.ts',
-      'watchfaces/mosaic/core/tools/vibrant.ts',
-      'watchfaces/mosaic/paf/plugins/icons/generate-icons.ts',
+      'libs/mosaic/paf/tools/clay-components/generate-components.ts',
+      'libs/mosaic/src/tools/vibrant.ts',
+      'libs/mosaic/paf/plugins/icons/generate-icons.ts',
     ]);
   });
 
@@ -141,7 +139,7 @@ describe('gen', () => {
 
     expect(call.args.slice(0, SCRIPT_FLAGS.length)).toEqual(['--disable-warning=MODULE_TYPELESS_PACKAGE_JSON']);
     expect(call.args.slice(SCRIPT_FLAGS.length + 1)).toEqual(['gridlock']);
-    expect(call.options.cwd).toBe(path.join(root, 'watchfaces', 'mosaic'));
+    expect(call.options.cwd).toBe(path.join(root, 'libs', 'mosaic'));
   });
 
   /** Under Node 23 the framework's tools have no import.meta.main and stop before they start, so paf says why first. */
@@ -153,7 +151,7 @@ describe('gen', () => {
 
     const result = () => gen(ctx, 'gridlock', 'clay', []);
 
-    expect(result).toThrow(/^watchfaces\/mosaic\/paf\/package\.json asks for Node \^22\.18\.0 \|\| >=24\.2\.0, and this is 23\.11\.0\./);
+    expect(result).toThrow(/^libs\/mosaic\/paf\/package\.json asks for Node \^22\.18\.0 \|\| >=24\.2\.0, and this is 23\.11\.0\./);
     expect(calls.filter((call) => call.command === process.execPath)).toEqual([]);
   });
 
@@ -170,7 +168,7 @@ describe('gen', () => {
 
     fs.mkdirSync(path.join(root, 'clone', 'src'), { recursive: true });
     fs.writeFileSync(path.join(root, 'clone', 'src', 'package.json'), JSON.stringify(clone));
-    fs.writeFileSync(path.join(root, 'watchfaces', 'mosaic', 'paf', '.paf.json'), JSON.stringify({ commit: COMMIT, local: path.join(root, 'clone'), plugins: [] }));
+    fs.writeFileSync(path.join(root, 'libs', 'mosaic', 'paf', '.paf.json'), JSON.stringify({ commit: COMMIT, local: path.join(root, 'clone'), plugins: [] }));
     ctx.node = '22.22.2';
 
     gen(ctx, 'gridlock', 'clay', []);
@@ -191,7 +189,7 @@ describe('gen', () => {
 
     const result = () => gen(ctx, 'gridlock', 'background', []);
 
-    expect(result).toThrow(/The frame plugin offers it, so list it under plugins in paf\.config\.json/);
+    expect(result).toThrow(/The frame plugin offers it, so list it under plugins in paf\.lib\.json/);
   });
 
   /** A typed -- reached the generator as a face name, since node reads everything after one as a plain argument. */
@@ -200,12 +198,12 @@ describe('gen', () => {
 
     gen(ctx, 'gridlock', 'background', ['--', '--theme', 'dark']);
 
-    expect(scripts(root, calls)).toEqual([['watchfaces/mosaic/paf/plugins/frame/generate-background.ts', 'gridlock', '--theme', 'dark']]);
+    expect(scripts(root, calls)).toEqual([['libs/mosaic/paf/plugins/frame/generate-background.ts', 'gridlock', '--theme', 'dark']]);
   });
 
   /** A generator that fails partway leaves the ones after it reading its half-written output, so gen all stops there and passes its code on. */
   test('stops gen all at the first failure with its exit code', () => {
-    const unit = keyedUnit('mosaic', ['icons'], { 'core/pkjs/clay/builder/index.ts': '', 'gridlock/resources/icons.json': '{}' });
+    const unit = keyedUnit('mosaic', ['icons'], { 'src/pkjs/clay/builder/index.ts': '', '../../watchfaces/gridlock/resources/icons.json': '{}' });
     const { root, ctx, calls } = setUp({ mosaic: unit }, (args) => (args.some((arg) => arg.endsWith('generate-components.ts')) ? 2 : 0));
 
     const result = gen(ctx, 'gridlock', 'all', []);
@@ -218,17 +216,17 @@ describe('gen', () => {
 describe('check', () => {
   /** One stale face in the first unit stopped the run, which hid the second unit's stale face until the next push. */
   test('runs every check of every unit before reporting', () => {
-    const { root, ctx, calls, printed } = setUp({ alpha: keyedUnit('alpha', ['icons']), beta: keyedUnit('beta', []) }, (args) => (args.some((arg) => arg.includes(`alpha${path.sep}paf${path.sep}tools`)) ? 1 : 0));
+    const { root, ctx, calls, printed } = setUp({ alpha: keyedUnit('alpha', ['icons'], {}, {}, 'alpha-face'), beta: keyedUnit('beta', [], {}, {}, 'beta-face') }, (args) => (args.some((arg) => arg.includes(`alpha${path.sep}paf${path.sep}tools`)) ? 1 : 0));
 
     const result = check(ctx, undefined);
 
     expect(result).toBe(1);
     expect(scripts(root, calls)).toEqual([
-      ['watchfaces/alpha/paf/tools/clay-components/check-components.ts'],
-      ['watchfaces/alpha/paf/plugins/icons/check-icons.ts'],
-      ['watchfaces/beta/paf/tools/clay-components/check-components.ts'],
+      ['libs/alpha/paf/tools/clay-components/check-components.ts'],
+      ['libs/alpha/paf/plugins/icons/check-icons.ts'],
+      ['libs/beta/paf/tools/clay-components/check-components.ts'],
     ]);
-    expect(printed).toContain('check failed in watchfaces/alpha');
+    expect(printed).toContain('check failed in libs/alpha');
   });
 
   /** A Node outside the range fails every check in a unit alike, so it is said once and no check runs. */
@@ -253,7 +251,7 @@ describe('check', () => {
     const result = check(ctx, undefined);
 
     expect(result).toBe(1);
-    expect(scripts(root, calls)).toEqual([['watchfaces/mosaic/paf/tools/clay-components/check-components.ts']]);
+    expect(scripts(root, calls)).toEqual([['libs/mosaic/paf/tools/clay-components/check-components.ts']]);
     expect(printed.some((line) => /check-icons\.sh is not a \.ts script/.test(line))).toBe(true);
   });
 });
@@ -277,7 +275,7 @@ describe('tool', () => {
 
     gen(ctx, 'gridlock', 'clay', []);
 
-    expect(scripts(root, calls)).toEqual([['watchfaces/mosaic/paf/tools/clay-components/generate-components.ts', 'gridlock']]);
+    expect(scripts(root, calls)).toEqual([['libs/mosaic/paf/tools/clay-components/generate-components.ts', 'gridlock']]);
   });
 
   /**
@@ -291,7 +289,7 @@ describe('tool', () => {
 
     const [call] = calls.filter((each) => each.command === process.execPath);
 
-    expect(scripts(root, [call])).toEqual([['watchfaces/mosaic/paf/plugins/dev/tap-walk.ts', 'gridlock', '-h', '--', '--out', 'shots']]);
+    expect(scripts(root, [call])).toEqual([['libs/mosaic/paf/plugins/dev/tap-walk.ts', 'gridlock', '-h', '--', '--out', 'shots']]);
     expect(call.options.capture).toBeUndefined();
   });
 });
@@ -304,7 +302,7 @@ describe('style', () => {
     const result = style(ctx, 'lint', undefined, ['--fix']);
 
     expect(result).toBe(0);
-    expect(scripts(root, calls)).toEqual([['watchfaces/mosaic/paf/plugins/code-style/lint.ts', '--fix']]);
+    expect(scripts(root, calls)).toEqual([['libs/mosaic/paf/plugins/code-style/lint.ts', '--fix']]);
     expect(calls.filter((call) => call.command === 'npm')).toEqual([]);
   });
 
@@ -317,7 +315,7 @@ describe('style', () => {
 
     expect(result).toBe(0);
     expect(scripts(root, calls)).toEqual([]);
-    expect(calls.filter((call) => call.command === 'npm').map((call) => [call.args, call.options.cwd])).toEqual([[['run', 'lint', '--', '--fix'], path.join(root, 'watchfaces', 'mosaic')]]);
+    expect(calls.filter((call) => call.command === 'npm').map((call) => [call.args, call.options.cwd])).toEqual([[['run', 'lint', '--', '--fix'], path.join(root, 'libs', 'mosaic')]]);
   });
 
   /** Picking one of two linters unasked would pass a unit on rules its owner never chose. */
@@ -328,7 +326,7 @@ describe('style', () => {
 
     expect(result).toBe(1);
     expect(calls.filter((call) => call.command === process.execPath)).toEqual([]);
-    expect(printed).toContain('watchfaces/mosaic: the command lint is offered by both the code-style plugin and the other-style plugin, so paf cannot tell which to run. List only one of the two plugins');
+    expect(printed).toContain('libs/mosaic: the command lint is offered by both the code-style plugin and the other-style plugin, so paf cannot tell which to run. List only one of the two plugins');
   });
 
   /** A run that did nothing and passed would read as formatted files when nothing had looked at them. */
@@ -339,8 +337,8 @@ describe('style', () => {
 
     expect(result).toBe(1);
     expect(calls.filter((call) => call.command === process.execPath || call.command === 'npm')).toEqual([]);
-    expect(printed.some((line) => line.startsWith('watchfaces/mosaic: nothing here runs paf format.'))).toBe(true);
-    expect(printed).toContain('format failed in watchfaces/mosaic');
+    expect(printed.some((line) => line.startsWith('libs/mosaic: nothing here runs paf format.'))).toBe(true);
+    expect(printed).toContain('format failed in libs/mosaic');
   });
 
   /** A unit that leaves the plugin out has to be told which one to list, or the refusal sends its owner looking for a script to write. */
@@ -357,7 +355,7 @@ describe('style', () => {
     const result = style(ctx, 'lint', undefined, []);
 
     expect(result).toBe(1);
-    expect(printed).toContain('watchfaces/mosaic: nothing here runs paf lint. The code-style plugin offers it, so list it under plugins in paf.config.json and run paf sync');
+    expect(printed).toContain('libs/mosaic: nothing here runs paf lint. The code-style plugin offers it, so list it under plugins in paf.lib.json and run paf sync');
   });
 
   /** paf format reads its own entry, so a plugin's format script must not be reached through its lint one. */
@@ -367,6 +365,6 @@ describe('style', () => {
     const result = style(ctx, 'format', undefined, ['--check']);
 
     expect(result).toBe(0);
-    expect(scripts(root, calls)).toEqual([['watchfaces/mosaic/paf/plugins/code-style/format.ts', '--check']]);
+    expect(scripts(root, calls)).toEqual([['libs/mosaic/paf/plugins/code-style/format.ts', '--check']]);
   });
 });

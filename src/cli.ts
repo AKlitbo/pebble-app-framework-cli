@@ -2,7 +2,7 @@
 /**
  * The paf command.
  *
- * Gives each family or face in a repo its own pebble-app-framework version in its own paf/, and runs
+ * Gives each lib or face in a repo its own pebble-app-framework version in its own paf/, and runs
  * the framework's build, generators, and checks in place against it.
  */
 import { build, runScript, unitCheck } from './commands/run.ts';
@@ -16,7 +16,7 @@ import { cacheHome, findRepoRoot, frameworkRepo } from './shared/home.ts';
 import { spawnRunner } from './shared/runner.ts';
 import { messageOf } from './shared/errors.ts';
 
-const HELP = `paf: gives each family or face its own pebble-app-framework, and builds and checks it in place
+const HELP = `paf: gives each lib or face its own pebble-app-framework, and builds and checks it in place
 
 usage: paf <command> [args]
 
@@ -24,7 +24,7 @@ usage: paf <command> [args]
                                fill each unit's paf/ from its pinned tag and install its node_modules
   status                       each unit's faces, tag, the newest framework tag, and whether it is ready
   pin <unit> <tag|latest>
-                               move a unit to another tag and fill its paf/, printing the breaking entries between them first
+                               move a unit, or a lib with every face it lists, to another tag and fill its paf/, printing the breaking entries between them first
   use <unit> local [path]      point a unit's paf/ at a local framework clone, builds included
   use <unit> pinned            put it back on its tag
   build <face|all> [--clean] [--dev]
@@ -43,9 +43,10 @@ usage: paf <command> [args]
   format [unit] [--check]      format a unit's files the same way, or with --check say which would change
   doctor                       check git, node, the pins, the unit layout, the SDK, and the workflows
 
-A unit is a folder with a paf.config.json: a family or a face of its own under watchfaces/, watchapps/, or
-plugins/, or the repo root for a repo that is one face or one family. PAF_HOME moves the cache. PAF_REPO
-fetches the framework from another URL or path.`;
+A unit is a face of its own with a paf.config.json, under watchfaces/, watchapps/, or plugins/ or at the
+repo root, or a lib, a folder under libs/ with a paf.lib.json that lists the faces sharing its code and its
+framework. A face in a lib is named by its folder, and a command given it works on its lib. PAF_HOME moves
+the cache. PAF_REPO fetches the framework from another URL or path.`;
 
 /** Takes a --flag out of the argument list, and says whether it was there. */
 function takeFlag(args: string[], flag: string): boolean {

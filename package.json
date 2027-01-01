@@ -1,8 +1,8 @@
 {
   "name": "pebble-app-framework-cli",
   "author": "Null Syntax",
-  "version": "2.2.1",
-  "description": "The paf command. Gives each family or face its own pebble-app-framework version, and builds and checks it in place.",
+  "version": "3.0.0",
+  "description": "The paf command. Gives each lib or face its own pebble-app-framework version, and builds and checks it in place.",
   "license": "AGPL-3.0-or-later OR PolyForm-Noncommercial-1.0.0",
   "private": true,
   "type": "module",

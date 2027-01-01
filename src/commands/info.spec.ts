@@ -86,6 +86,20 @@ describe('unitState', () => {
 });
 
 describe('status', () => {
+  /** A lib's faces sit outside it, so status is the one place that shows which faces build on the lib's pin. */
+  test('lists each lib with its faces and offers it framework 9 on', () => {
+    const root = makeTree({
+      'libs/panel-kit/paf.lib.json': JSON.stringify({ framework: 'v9.0.0', commit: 'a'.repeat(40), faces: ['../../watchfaces/gridlock', '../../watchfaces/sidereel'] }),
+      'watchfaces/gridlock/pebble.appinfo.json': '{ "name": "gridlock" }',
+      'watchfaces/sidereel/pebble.appinfo.json': '{ "name": "sidereel" }',
+    });
+    const { ctx, printed } = makeContext(root, fakeRunner((command, args) => (args.includes('tag') ? { stdout: 'v8.1.0\nv9.0.0\n' } : undefined)).run);
+
+    status(ctx);
+
+    expect(printed.find((line) => line.startsWith('libs/panel-kit'))).toMatch(/^libs\/panel-kit\s+gridlock, sidereel\s+v9\.0\.0\s+v9\.0\.0/);
+  });
+
   /** With only framework 3 releases out, LATEST offered one that paf pin refuses, beside a unit on a framework 4 candidate. */
   test('shows the latest tag paf fills, not a framework 3 release', () => {
     const root = makeTree({ 'watchfaces/mosaic/paf.config.json': JSON.stringify({ framework: 'v4.1.0-rc.27', commit: 'a'.repeat(40) }) });
@@ -181,11 +195,29 @@ describe('doctor', () => {
   /** A unit with a face's appinfo still in config/ read as ready and passed doctor, while sync, build, and check all stopped on it. */
   test('names a face whose appinfo is still in config/', () => {
     const result = problemsWith({
-      'watchfaces/mosaic/core/.gitkeep': '',
-      'watchfaces/mosaic/sidereel/config/pebble.appinfo.json': '{ "name": "sidereel" }',
+      'watchfaces/mosaic/config/pebble.appinfo.json': '{ "name": "sidereel" }',
     });
 
-    expect(result.problems).toEqual([expect.stringMatching(/^problem {2}watchfaces\/mosaic\/sidereel\/config\/pebble\.appinfo\.json is where framework 3 keeps an appinfo/)]);
+    expect(result.problems).toEqual([expect.stringMatching(/^problem {2}watchfaces\/mosaic\/config\/pebble\.appinfo\.json is where framework 3 keeps an appinfo/)]);
+  });
+
+  /** A family left from paf 2 showed only as a ? in paf status, with nothing saying it has to move to a lib. */
+  test('names a family left from paf 2, saying what to do', () => {
+    const result = problemsWith({
+      'watchfaces/mosaic/core/.gitkeep': '',
+      'watchfaces/mosaic/gridlock/pebble.appinfo.json': '{ "name": "gridlock" }',
+    });
+
+    expect(result.problems).toEqual([expect.stringMatching(/^problem {2}watchfaces\/mosaic: mosaic is a family, with gridlock beside its core\/, and paf 3\.0\.0 reads libs instead/)]);
+  });
+
+  /** A lib listing a face that was moved builds nothing for it, and doctor is where the missing folder is named. */
+  test('names a face a lib lists that is not there', () => {
+    const result = problemsWith({
+      'libs/kit/paf.lib.json': JSON.stringify({ framework: 'v9.0.0', faces: ['../../watchfaces/gone'] }),
+    });
+
+    expect(result.problems).toContain('problem  libs/kit: kit/paf.lib.json lists ../../watchfaces/gone, which is not there. Fix the path, or take it off the list');
   });
 
   /** A face may keep code of its own in a folder called lib, which is not the framework's to name. */

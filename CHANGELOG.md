@@ -6,7 +6,12 @@ All notable changes to paf are recorded here, following [Keep a Changelog](https
 
 ### Added
 
-- Added `paf spec [unit]`, which builds each of a unit's `*.spec.c` against the Unity and host stubs in `paf/tools/c-spec/` and runs it, and fails when any spec fails. A spec in a family's `core/c` runs once for each face. Add it to a face repo's CI in place of the unit's own spec Makefile. It needs a framework that ships `tools/c-spec`.
+- Added libs. A lib is a folder under `libs/` with a `paf.lib.json`, which takes the settings `paf.config.json` does plus `faces`, the folder of each face that builds on it, from the lib. The faces build on the lib's framework in its `paf/` and `targets/`, and each goes by its folder's name. A command given a face works on its lib, except `paf pin`, which stops and names the lib to pin, since the pin moves every face the lib lists. `paf status` lists each lib with its faces. A lib needs framework 9 or later.
+- Added `paf spec [unit]`, which builds each of a unit's `*.spec.c` against the Unity and host stubs in `paf/tools/c-spec/` and runs it, and fails when any spec fails. A spec in a lib's `src/c` runs once for each face that has a `src/c`, and every program lands in the lib's `targets/spec/` under the face's name. Add it to a face repo's CI in place of the unit's own spec Makefile. It needs a framework that ships `tools/c-spec`.
+
+### Removed
+
+- **Breaking:** Removed families, a unit with its shared code in `core/` and a folder per face beside it. Every command that reads the unit's faces refuses one, and `paf doctor` names it. Move `core/` to `libs/<name>/src` and the unit's `paf.config.json` to `libs/<name>/paf.lib.json`, list the faces' folders there under `faces`, and pin the lib to framework 9 or later. A repo that keeps a family stays on `paf 2.2.1`.
 
 ## [2.2.1] - 2026-12-26
 

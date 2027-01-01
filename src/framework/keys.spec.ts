@@ -181,20 +181,20 @@ describe('readKeys', () => {
 });
 
 describe('applies', () => {
-  /** A family keeps its Clay builder in core/pkjs, so reading only the face would skip the Clay generator for every face in it. */
-  test('finds a src/pkjs/ path in the family core', () => {
-    const root = makeTree({ 'core/pkjs/clay/builder/index.ts': '' });
+  /** A lib keeps its Clay builder in its own src/pkjs, so reading only the face would skip the Clay generator for every face in it. */
+  test("finds a src/pkjs/ path in the lib's src/pkjs", () => {
+    const root = makeTree({ 'libs/kit/src/pkjs/clay/builder/index.ts': '' });
 
-    const result = applies('src/pkjs/clay/builder', path.join(root, 'gridlock'), root);
+    const result = applies('src/pkjs/clay/builder', path.join(root, 'watchfaces', 'gridlock'), path.join(root, 'libs', 'kit'));
 
     expect(result).toBe(true);
   });
 
-  /** Only a src/pkjs/ path is looked for in the core, so a face without a frame of its own never runs the frame generator. */
-  test('does not look in the core for other paths', () => {
-    const root = makeTree({ 'core/frame/frame.config.json': '{}' });
+  /** Only a src/pkjs/ path is looked for in the lib, so a face without a frame of its own never runs the frame generator. */
+  test('does not look in the lib for other paths', () => {
+    const root = makeTree({ 'libs/kit/frame/frame.config.json': '{}' });
 
-    const result = applies('frame/frame.config.json', path.join(root, 'gridlock'), root);
+    const result = applies('frame/frame.config.json', path.join(root, 'watchfaces', 'gridlock'), path.join(root, 'libs', 'kit'));
 
     expect(result).toBe(false);
   });
